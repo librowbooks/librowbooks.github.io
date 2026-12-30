@@ -1265,7 +1265,8 @@ const BUCKET = "librow-covers";
 
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 // Email links must come back to the plain page address: a "#page" here breaks the sign-in link.
-const AUTH_BACK = location.origin + location.pathname;
+/* sign-in emails go through the old address, which the shared Supabase project already allows; that page passes the link on to here */
+const AUTH_BACK = location.hostname === "librowbooks.github.io" ? "https://tiffany-is-awesome.github.io/My-Own-Projects/librow/" : location.origin + location.pathname;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money = n => (settings.currency || "₱") + Number(n || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

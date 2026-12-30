@@ -12,10 +12,8 @@ Home, Books, Membership, About & FAQ, Cart and My account. Customers make an acc
 ## For the owner
 Sign in with the owner account and a **Business** page appears: On loan, Rentals, Members, Inbox, Add books, Bookshelf, Spreadsheet, Sales and Settings.
 
-## One-time Supabase setting
-Authentication → URL Configuration → **Redirect URLs**: add
-`https://librowbooks.github.io/**`
-so the "confirm your email" and sign-in links come back to Lib'Row.
+## Sign-in emails
+Emailed links point to the old address (`AUTH_BACK` in `index.html`), because that is the one on the shared Supabase project's Redirect URLs list. The old page forwards the whole link here, so it must stay up. To stop depending on it, add `https://librowbooks.github.io/**` to that list first, then change `AUTH_BACK`.
 
 ## Logo
 The logo pictures are in `logo/`, and the app icon is `icon-192.png` / `icon-512.png`.
