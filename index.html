@@ -3402,7 +3402,7 @@ function pickBook(lines, docs, shelf) {
     if (series) { const rest = wordsIn(title), miss = sw.filter(w => !LITTLE.has(w) && !rest.some(x => nearly(x, w))); if (!rest.length) title = series.name; else if (miss.length) title = `${series.name}: ${title}`; }
     return { title: title.slice(0, 300), author: author || (series && series.by) || "", book: book || null, exact: !!exact, known: (ws => ws.length ? ws.filter(w => words.has(w)).length / ws.length : 0)(wordsIn(title).filter(w => !LITTLE.has(w))), vague: !!vague || (!exact && wordsIn(title).filter(w => !LITTLE.has(w)).length < 2) || heads.some(h => bareTitle(h.name) === bareTitle(title)) /* vague = maybe only the series, so two of these can be different books */ };
   };
-  const clean = n => tidyTitle(String(n).replace(/[®™©]/g, "").replace(/\s*\((?:[^()]|\([^()]*\))*\)\s*$/g, "").replace(/\s*\[[^\]]*\]\s*$/g, "").replace(/\s+([:,;])/g, "$1").replace(/[ ,]+(#\d+|\d{4})$/, (m, d) => said.includes(d.replace("#", "")) ? m : ""));
+  const clean = n => tidyTitle(String(n).replace(/[®™©]/g, "").replace(/\s*\((?:[^()]|\([^()]*\))*\)\s*$/g, "").replace(/\s*\[[^\]]*\]\s*$/g, "").replace(/\s+([:,;])/g, "$1").replace(/^the (?=the )/i, "").replace(/[ ,]+(#\d+|\d{4})$/, (m, d) => said.includes(d.replace("#", "")) ? m : ""));
   const penned = b => (b.author_name || []).filter((n, i, all) => all.findIndex(m => wordsIn(m).join() === wordsIn(n).join()) === i).slice(0, 3).join(", ");
   /* "Nancy Clancy" with "Secret of the Silver Key" printed under it */
   if (best && best.b.subtitle && wordsIn(best.b.title).length < 4 && wordsIn(best.b.subtitle).length < 8 && !bareTitle(best.b.title).includes(bareTitle(best.b.subtitle)) && wordsIn(best.b.subtitle).every(w => LITTLE.has(w) || heard(w)) && wordsIn(best.b.subtitle).some(w => !LITTLE.has(w) && telling.some(l => l.size >= top0 * .25 && l.ws.some(x => nearly(x, w))))) return out(clean(`${best.b.title}: ${best.b.subtitle}`), penned(best.b), best.b, true);
@@ -3413,7 +3413,7 @@ function pickBook(lines, docs, shelf) {
     const more = (near.m.loud || []).filter(l => !l.who && !sentence(l) && body.includes(l) && l.size >= main * .22), w0 = wordsIn(near.name), short = w0.filter(w => !LITTLE.has(w)).length < 4, add = more.flatMap(l => l.ws).length;
     const wide = ranked.some(o => o.b !== near.m.b && sameWriter(penned(o.b), penned(near.m.b)) && wordsIn(o.b.title).length > w0.length && w0.every(w => wordsIn(o.b.title).includes(w))) || heads.some(h => w0.every(w => wordsIn(h.name).includes(w)));
     if (more.length && short && (wide || (w0.filter(w => !LITTLE.has(w)).length < 3 && more.some(l => l.ws.length > 2 && l.ws.filter(w => !LITTLE.has(w)).length > 1))) && more.length < 4 && add < 7) return out(`${clean(near.name)}: ${nice(more.filter(l => !l.ws.every(w => w0.some(x => nearly(x, w)))).map(l => l.text).join(" "))}`.replace(/: $/, ""), penned(near.m.b), near.m.b, false);
-    if (!more.some(l => l.size >= main * (wide ? .3 : .52))) return out(clean(near.name), penned(near.m.b), near.m.b, !more.some(l => l.size >= main * .5), more.length > 0); }
+    if (!more.some(l => l.size >= main * (wide ? .3 : .52))) return out(clean(near.name), penned(near.m.b), near.m.b, !more.some(l => l.size >= main * .5), more.length > 0 && w0.filter(w => !LITTLE.has(w)).length < 3); }
   /* one word of the title couldn't be read ("The 360° Leader") */
   const tk = wordsIn(t).filter(w => !LITTLE.has(w)); if (tk.length > 1) { const m = ranked.find(m => { const w = wordsIn(clean(m.b.title)).filter(x => !LITTLE.has(x)); return m.by && !(m.loud || []).some(l => l.size >= main * .5) && w.every(x => x.length > 2) && w.length === tk.length + 1 && tk.every(x => w.some(y => nearly(y, x))); }); if (m) return out(clean(m.b.title), penned(m.b), m.b, true); }
   if (!t && nameSet.length && !series) return { title: "", author: who, book: null, exact: false, vague: true };
@@ -3457,12 +3457,12 @@ function overlap(a, b) { const s = coverSet(a), z = coverSet(b); if (!s.size || 
 const coverSet = d => d._set && d._set.n === (d.lines || []).length ? d._set.s : (d._set = { n: (d.lines || []).length, s: new Set((d.lines || []).filter(l => l.conf > .75).flatMap(l => wordsIn(l.text)).filter(w => w.length > 2 && !SMALL_WORDS.has(w))) }).s;
 function findTwins() {
   const out = new Map(), byTitle = new Map(), known = d => !(d.unsure && d.lookup !== "guess") && headTitle(d.data.title), put = (m, k, v) => m.has(k) ? m.get(k).push(v) : m.set(k, [v]);
-  const shelf = new Map(), list = books.concat(typeof adminBooks === "undefined" ? [] : adminBooks.filter(b => !books.some(x => x.id === b.id))).filter(b => !b.deleted_at); list.forEach(b => put(shelf, headTitle(b.title), b));
+  const shelf = new Map(), list = books.concat(typeof adminBooks === "undefined" ? [] : adminBooks.filter(b => !books.some(x => x.id === b.id))).filter(b => !b.deleted_at); list.forEach(b => { const h = headTitle(b.title), all = bareTitle(b.title); put(shelf, h, b); if (all !== h) put(shelf, all, b); });
   const order = drafts.filter(d => !["reading", "looking"].includes(d.state)).sort((a, b) => a.id - b.id), early = [];
   const sameName = (t1, a1, t2, a2) => titleFit(t1, t2) && (!String(a1 || "").trim() || !String(a2 || "").trim() || sameWriter(a1, a2));
   for (const d of order) {
     const t = known(d), x = d.data; let hit = null; if (d.state === "saved") { early.push(d); if (t) put(byTitle, t, d); continue; }
-    if (t) { const b = !d.vague && (shelf.get(t) || []).find(b => sameName(b.title, b.author, x.title, x.author)); if (b) hit = { on: "shelf", title: b.title }; }
+    if (t) { const b = !d.vague && [...(shelf.get(t) || []), ...(shelf.get(bareTitle(x.title)) || [])].find(b => sameName(b.title, b.author, x.title, x.author)); if (b) hit = { on: "shelf", title: b.title }; }
     if (!hit && t) { const o = (byTitle.get(t) || []).find(o => ((d.vague || o.vague) ? overlap(d, o) >= .6 : 1) && ((d.key && o.key === d.key) || sameName(o.data.title, o.data.author, x.title, x.author))); if (o) hit = { on: "pile", title: o.data.title }; }
     const s = coverSet(d);
     if (!hit && s.size >= 3 && (!t || (d.lookup === "guess" && !d.vague))) {
