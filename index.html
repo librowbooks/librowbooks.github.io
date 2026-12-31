@@ -13,7 +13,7 @@
 <meta name="description" content="Lib'row is a neighborhood book rental shelf. Browse, search, and rent books for a week, then pick them up nearby.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Young+Serif&family=Nunito+Sans:wght@400;600;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Young+Serif&family=Nunito+Sans:wght@400;600;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><!-- letters load on the side, so a slow connection never holds up the page or its buttons -->
 <style>
 :root{
   color-scheme:light;
@@ -615,6 +615,11 @@ footer .ed:hover,footer .ed:focus{background:rgba(255,255,255,.06)}
 .a2hs .later{margin-top:12px;background:none;border:0;padding:4px 0;color:var(--soft,#7a726b);font:inherit;font-size:13px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .a2hs .arrow{display:none;position:absolute;left:50%;bottom:-9px;width:16px;height:16px;background:#fffdf9;border-right:1px solid rgba(180,143,90,.55);border-bottom:1px solid rgba(180,143,90,.55);transform:translateX(-50%) rotate(45deg)}
 .a2hs.phone .arrow{display:block}
+/* starts as one small line, so it never covers the page's own buttons */
+.a2hs .how{display:none}
+.a2hs.mini{left:12px;transform:translateY(24px);width:min(300px,calc(100% - 96px));padding:12px 14px}.a2hs.mini.on{transform:none}
+.a2hs.mini :is(p,ol,.later,.arrow){display:none}.a2hs.mini h3{font-size:16px;margin:0 26px 2px 0}.a2hs.mini .x{top:4px;right:4px;width:40px;height:40px}
+.a2hs.mini .how{display:block;border:0;background:none;padding:6px 0;margin:0 0 -6px;font:inherit;font-size:14px;font-weight:700;color:var(--main,#6e2f3a);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 @media (prefers-reduced-motion:reduce){.a2hs{transition:none}}
 </style>
 <style id="bookishCss">
@@ -5188,9 +5193,10 @@ saveBag();
 housekeeping().then(loadSettings).then(() => { loadBooks(); route(); });
 }
 </script>
-<div id="a2hs" class="a2hs" role="dialog" aria-labelledby="a2hsT" hidden>
+<div id="a2hs" class="a2hs mini" role="dialog" aria-labelledby="a2hsT" hidden>
   <button class="x" id="a2hsX" aria-label="Close">&times;</button>
   <h3 id="a2hsT">Keep Lib'row on your Home Screen</h3>
+  <button class="how" id="a2hsHow">Show me how</button>
   <p>Open it like an app, and get a little alert when your book is ready or due back.</p>
   <ol>
     <li><b>1</b><span>Tap the Share button <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7.5 7.5 12 3l4.5 4.5"/><path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2"/></svg></span> <span id="a2hsWhere">at the bottom of Safari</span> <small style="display:block;font-size:12.5px;color:var(--soft,#7a726b)">On newer iPhones, tap &bull;&bull;&bull; first</small></span></li>
@@ -5219,6 +5225,7 @@ housekeeping().then(loadSettings).then(() => { loadBooks(); route(); });
     box.classList.remove("on"); setTimeout(function () { box.hidden = true; }, 400);
   }
   document.getElementById("a2hsX").onclick = function () { hide(30); };
+  document.getElementById("a2hsHow").onclick = function () { box.classList.remove("mini"); };
   document.getElementById("a2hsLater").onclick = function () { hide(7); };
   setTimeout(function () {
     if (installed() || /#business/.test(location.hash)) return;
