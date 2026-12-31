@@ -219,6 +219,8 @@ textarea.in{min-height:84px;resize:vertical}
 .drop{border:2.5px dashed var(--main);border-radius:18px;padding:30px 20px;text-align:center;background:var(--paper);display:block;cursor:pointer}
 .drop h3{font-size:26px;color:var(--main-dark)}
 .drop input{position:absolute;width:1px;height:1px;opacity:0}
+.drop.dragover{border-style:solid;box-shadow:0 0 0 4px var(--main)}
+.dragtip{display:none}@media(hover:hover) and (pointer:fine){.dragtip{display:block;margin:10px 0 0;font-size:14px;color:var(--soft)}}
 .memteaser{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;margin:44px 0 0;padding:28px 30px;border:1px solid var(--line);border-radius:18px;background:#fff;box-shadow:0 10px 30px -22px rgba(60,30,30,.35)}
 .memteaser h2{margin:2px 0 4px}.memteaser .sub{margin:0}
 .mempage{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;align-items:start;margin-top:10px}
@@ -3605,7 +3607,7 @@ function drawBox() {
   const r = boxRun, n = sendList.length, c = s => (boxRows || []).filter(b => b.status === s).length, all = (boxRows || []).length, pct = r ? Math.round(r.at / r.all * 100) : 0;
   const count = all ? `<p style="margin:10px 0 0"><b>${all} sent so far.</b> ${c("added")} on your shelf${c("skipped") ? `, ${c("skipped")} duplicate${c("skipped") === 1 ? "" : "s"} left out` : ""}, ${c("new") + c("ask")} waiting for Claude.</p>` : "";
   el.innerHTML = r ? `<h3>Sending your photos</h3><p role="status"><b>${r.at} of ${r.all}</b> done${r.old ? `, ${r.old} sent before` : ""}. ${esc(r.say)}</p><div style="height:8px;border-radius:9px;background:var(--line);overflow:hidden;margin:8px 0"><div style="height:100%;width:${pct}%;background:var(--main)"></div></div><p>Keep this page open. If it stops, pick the same photos again and it carries on.</p><button type="button" class="btn light small" id="sendStop">Stop</button>`
-    : `<h3>Send photos to Claude</h3><p>Pick your whole pile, one book in each photo. Photos you sent before are skipped, so you never have to keep track. The table and most of the glare are cleaned away for you.</p>${boxSay ? `<p role="status"><b>${esc(boxSay)}</b></p>` : ""}${n ? `<p style="margin:12px 0 0"><b>${n} photo${n === 1 ? "" : "s"} ready.</b> Give any book its own day, or just send ${n === 1 ? "it" : "them all"}.</p><div class="sendlist">${sendList.map(x => `<div class="sendrow" data-send="${x.id}"><div class="pv"${x.pv ? ` style="background-image:url(${x.pv})"` : ""}></div>${dayPick()}<button type="button" class="no" data-nosend aria-label="Don't send this photo">&times;</button></div>`).join("")}</div><button type="button" class="btn" id="sendGo">Send ${n} photo${n === 1 ? "" : "s"} to Claude</button> ` : ""}<label class="btn${n ? " light" : ""}" for="sendPics">${n ? "Add more photos" : "Choose photos to send"}</label><input id="sendPics" type="file" accept="image/*" multiple style="position:absolute;opacity:0;width:1px;height:1px">${count}`;
+    : `<h3>Send photos to Claude</h3><p>Pick your whole pile, one book in each photo. Photos you sent before are skipped, so you never have to keep track. The table and most of the glare are cleaned away for you.</p>${boxSay ? `<p role="status"><b>${esc(boxSay)}</b></p>` : ""}${n ? `<p style="margin:12px 0 0"><b>${n} photo${n === 1 ? "" : "s"} ready.</b> Give any book its own day, or just send ${n === 1 ? "it" : "them all"}.</p><div class="sendlist">${sendList.map(x => `<div class="sendrow" data-send="${x.id}"><div class="pv"${x.pv ? ` style="background-image:url(${x.pv})"` : ""}></div>${dayPick()}<button type="button" class="no" data-nosend aria-label="Don't send this photo">&times;</button></div>`).join("")}</div><button type="button" class="btn" id="sendGo">Send ${n} photo${n === 1 ? "" : "s"} to Claude</button> ` : ""}<label class="btn${n ? " light" : ""}" for="sendPics">${n ? "Add more photos" : "Choose photos to send"}</label><input id="sendPics" type="file" accept="image/*" multiple style="position:absolute;opacity:0;width:1px;height:1px">${DRAGTIP}${count}`;
   const p = $("sendPics"), s = $("sendStop"); if (p) p.onchange = e => { const f = [...e.target.files]; e.target.value = ""; if (f.length) pickPhotos(f); };
   el.querySelectorAll(".daypick").forEach(paintDay); if ($("sendGo")) $("sendGo").onclick = sendPhotos;
   el.querySelectorAll("[data-nosend]").forEach(b => b.onclick = () => { const id = b.closest("[data-send]").dataset.send; sendList = sendList.filter(x => String(x.id) !== id); drawBox(); }); if (s) s.onclick = () => { r.stop = true; s.disabled = true; s.textContent = "Stopping..."; };
@@ -3874,7 +3876,7 @@ function renderScan() {
     <div class="whenbox" id="whenBox"></div>
     <div class="drop" id="sendBox" style="cursor:default;margin-bottom:18px"></div>
     <label class="drop" for="photos"><h3>Or let Lib'row read them by itself</h3>
-      <p>Choose as many front cover photos as you like, one photo for each book. I'll read each title and look the book up.</p><span class="btn">Choose photos</span>
+      <p>Choose as many front cover photos as you like, one photo for each book. I'll read each title and look the book up.</p><span class="btn">Choose photos</span>${DRAGTIP}
       <input id="photos" type="file" accept="image/*" multiple></label>
     <p id="photoState" role="status" aria-live="polite" style="font-weight:700;margin:10px 2px 0"></p>
     <div id="readerBox" role="status" aria-live="polite" style="margin:12px 2px"></div>
@@ -3901,6 +3903,27 @@ function renderScan() {
   const so = $("startOver"); if (so) so.onclick = () => { if (savingAll) return toast("Still saving. Try again in a moment."); if (armed(so, "Clear all cards? Tap again")) startOver(); };
   const cd = $("clearDone"); if (cd) cd.onclick = () => { drafts.filter(d => isTwin(d) || d.state === "dupe").forEach(d => cardBox("readwrite", s => s.delete(d.id)).catch(() => {})); drafts = drafts.filter(d => d.state !== "saved" && d.state !== "dupe" && !isTwin(d)); renderScan(); };
 }
+/* --- drag photos in from Finder or a Downloads folder, onto either of the two boxes --- */
+const DRAGTIP = `<small class="dragtip">Or drag photos from your computer and drop them here.</small>`;
+let dragOff = null, dragOwn = false;
+const dragBox = e => e.target.closest ? e.target.closest('#sendBox, label.drop[for="photos"]') : null;
+const dragFiles = e => !dragOwn && onScan() && !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+function dragGlow(box) { clearTimeout(dragOff); document.querySelectorAll(".dragover").forEach(x => x !== box && x.classList.remove("dragover")); if (box) { box.classList.add("dragover"); dragOff = setTimeout(() => dragGlow(null), 600); } }
+document.addEventListener("dragstart", () => { dragOwn = true; }); /* a picture of the page itself is not a new photo */
+["dragend", "mousemove"].forEach(t => document.addEventListener(t, () => { dragOwn = false; }));
+/* iPhone photos are often HEIC files: Safari on a Mac opens them, most other browsers can't */
+const isHeic = f => /hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name);
+function canOpen(f) { const url = URL.createObjectURL(f), img = new Image(); return new Promise(ok => { img.onload = () => ok(true); img.onerror = () => ok(false); img.src = url; }).finally(() => URL.revokeObjectURL(url)); }
+["dragenter", "dragover"].forEach(t => document.addEventListener(t, e => { if (!dragFiles(e)) return; e.preventDefault(); const box = dragBox(e); e.dataTransfer.dropEffect = "copy"; dragGlow(box); }));
+document.addEventListener("drop", async e => {
+  if (!dragFiles(e)) return; e.preventDefault(); dragGlow(null); /* a near miss must not open the photo over the page */
+  const box = dragBox(e); if (!box) return toast("Drop the photos inside one of the two boxes");
+  const toClaude = box.id === "sendBox", all = [...e.dataTransfer.files]; let f = all.filter(x => /^image\//.test(x.type) || /\.(jpe?g|png|webp|hei[cf]|gif|avif)$/i.test(x.name));
+  const no = all.length - f.length, heic = f.filter(isHeic); if (no) toast(f.length ? `${no} skipped, because ${no === 1 ? "it isn't a photo" : "they aren't photos"}` : "Those aren't photos. Drop the pictures themselves, not a folder.");
+  if (heic.length && !await canOpen(heic[0])) { f = f.filter(x => !isHeic(x)); toast(`This browser can't open ${heic.length === 1 ? "that iPhone photo (a HEIC file)" : `those ${heic.length} iPhone photos (HEIC files)`}. Open Lib'row in Safari on your Mac and drop ${heic.length === 1 ? "it" : "them"} there.`); }
+  if (!f.length) return;
+  if (toClaude) pickPhotos(f); else { onlyAsk = false; addPhotos(f); }
+});
 /* a card can be saved once it has a title */
 const canSaveDraft = d => !isTwin(d) && ["ready", "error"].includes(d.state) && !d.unsure && !d.fill && !!String(d.data.title || "").trim();
 function sameBooks(title, author, skipId) {
