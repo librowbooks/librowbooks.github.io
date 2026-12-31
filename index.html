@@ -2753,7 +2753,7 @@ async function checkAdmin() {
   me = session?.user || null;
   if (!me) { isAdmin = false; retrackOnline(); profile = null; mySub = null; saved = []; myBorrowed = new Set(); myOpen = {}; return; }
   const [{ data }] = await Promise.all([db.rpc("librow_is_admin"), loadProfile(), loadMySub(), loadSaved()]);
-  isAdmin = !!data; retrackOnline();
+  isAdmin = !!data; retrackOnline(); if (isAdmin) setTimeout(tidyCovers, 4000);
 }
 db.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_IN" || ev === "SIGNED_OUT" || ev === "PASSWORD_RECOVERY") setTimeout(async () => { const recover = ev === "PASSWORD_RECOVERY"; if (recover) ev = "SIGNED_IN"; const fromModal = !recover && !!document.querySelector(".authbox:not(.pwbox)"); if (!document.querySelector(".pwbox")) closeLayer(); adminChecked = false; await checkAdmin(); adminChecked = true; if (ev === "SIGNED_IN" && isAdmin && /#(owner|signin)?$/.test(location.hash || "#")) location.hash = "#business"; else if (ev === "SIGNED_OUT" && /#(business|account)/.test(location.hash)) location.hash = "#home"; await route(); loadBooks(); if (ev === "SIGNED_IN" && fromModal) toast(`Signed in. Hi, ${profile?.name || "there"}!`); if (recover) newPassModal(); }, 0); });
 
@@ -2821,11 +2821,11 @@ function shrink(file, max = 900) {
    Not sure, too slow or anything wrong: the photo is used just as it was. */
 let cleaner = null, cleanRest = 0, cleanBad = 0, cleanNo = 0; const cleanWait = new Map();
 function stopCleaner() { if (cleaner) cleaner.terminate(); cleaner = null; cleanWait.forEach(f => f(null)); cleanWait.clear(); }
-async function cleanCover(bytes) {
+async function cleanCover(bytes, known) { /* known: { corners, hide } when Claude already found the book in the photo */
   if (cleanBad >= 3 || !window.Worker || !window.OffscreenCanvas) return null;
   clearTimeout(cleanRest); const id = ++cleanNo;
   if (!cleaner) { cleaner = new Worker("lib/clean-cover.js"); cleaner.onmessage = e => { const f = cleanWait.get(e.data.id); cleanWait.delete(e.data.id); if (f) f(e.data); }; cleaner.onerror = () => { cleanBad++; stopCleaner(); }; }
-  const out = await new Promise(ok => { const t = setTimeout(() => { cleanBad++; stopCleaner(); }, 60000); cleanWait.set(id, r => { clearTimeout(t); ok(r); }); const copy = bytes.slice(0); cleaner.postMessage({ id, bytes: copy }, [copy]); });
+  const out = await new Promise(ok => { const t = setTimeout(() => { cleanBad++; stopCleaner(); }, 60000); cleanWait.set(id, r => { clearTimeout(t); ok(r); }); const copy = bytes.slice(0); cleaner.postMessage({ id, bytes: copy, ...known }, [copy]); });
   if (!cleanWait.size) cleanRest = setTimeout(stopCleaner, 20000); /* gives the phone its memory back */
   if (out && out.bytes) { cleanBad = 0; return out.bytes; }
   readerNote("clean", { why: out ? out.none : "stopped" }); return null;
@@ -2833,6 +2833,27 @@ async function cleanCover(bytes) {
 /* the clean cover goes up beside the untouched photo: abc.jpg and abc-clean.jpg */
 async function uploadClean(bytes, url) {
   try { const c = await cleanCover(bytes); return c ? await uploadCover(c, url.split("/").pop().replace(".jpg", "-clean.jpg")) : null; } catch (err) { readerNote("clean", { error: String(err && err.message || err) }); return null; }
+}
+/* Covers of books she sent to Claude: Claude leaves the corners in librow_photo_box.note ("cover {...}"), and her own browser makes the clean picture.
+   So a secret book's cover never has to go in the public code. Each cover is done once, quietly, while she has the site open. */
+let tidying = false;
+async function tidyCovers() {
+  if (tidying || !isAdmin) return; tidying = true; let done = 0, misses = 0;
+  try {
+    const { data } = await db.from("librow_photo_box").select("id,path,note,book_id").eq("status", "added").like("note", "cover {%").order("id");
+    for (const r of data || []) {
+      if (!isAdmin || misses >= 3) break;
+      try {
+        const old = db.storage.from(BUCKET).getPublicUrl(r.path).data.publicUrl, name = r.path.replace(/\.jpg$/, "-cover.jpg"), res = await fetch(old); if (!res.ok) throw new Error("photo " + res.status);
+        const pic = await cleanCover(await res.arrayBuffer(), JSON.parse(r.note.slice(6))); if (!pic) throw new Error("not cleaned");
+        let url; try { url = await uploadCover(pic, name); } catch (err) { if (!/409|exist/i.test(`${err.statusCode} ${err.message}`)) throw err; url = db.storage.from(BUCKET).getPublicUrl(name).data.publicUrl; }
+        const { error } = await db.from("librow_books").update({ cover_url: url }).eq("id", r.book_id).eq("cover_url", old); if (error) throw error; /* a cover she changed herself stays */
+        const { error: e2 } = await db.from("librow_photo_box").update({ note: null }).eq("id", r.id); if (e2) throw e2; done++; misses = 0;
+      } catch (err) { misses++; readerNote("tidy", { id: r.id, error: String(err && err.message || err) }); }
+    }
+  } catch (err) { readerNote("tidy", { error: String(err && err.message || err) }); }
+  if (done) { readerNote("tidy", { done }); loadBooks(); }
+  tidying = false;
 }
 async function uploadPhoto(blob) { const bytes = blob instanceof ArrayBuffer ? blob : await blobBytes(blob), url = await uploadCover(bytes); return await uploadClean(bytes, url) || url; }
 
