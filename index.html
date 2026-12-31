@@ -1081,6 +1081,11 @@ footer::before{background:#e9c27a}
 .sendrow .pv{width:56px;height:72px;border-radius:6px;background:#efe6d8 center/contain no-repeat}
 .sendrow .daypick{margin:0}.sendrow .no{border:0;background:none;font-size:22px;line-height:1;color:var(--soft);padding:10px;cursor:pointer}
 .plrow{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line)}.plrow:last-child{border-bottom:0}.plrow label{flex:1;min-width:0;border:0}
+/* bookshelf: books that aren't out yet */
+.waitbox{border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 20px}.waitbox h3,.outhead{font-size:22px;margin:0 0 4px}
+.waitrow{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.waitrow .tthumb{width:48px;height:68px}.waitrow .rowbtns{margin:0;flex-wrap:nowrap}.waitrow .daypick{margin-top:6px}
+@media(max-width:760px){.waitrow{align-items:start}.waitrow .rowbtns{grid-column:1/-1}.waitrow .rowbtns .btn{flex:auto;padding-left:10px;padding-right:10px;white-space:nowrap}}
 /* spreadsheet: long text shows in full */
 .sheet textarea{display:block;width:100%;min-width:280px;border:0;background:transparent;padding:9px 8px;min-height:38px;font:inherit;font-size:14px;line-height:1.4;resize:none;overflow:hidden}
 .sheet textarea:focus{background:#fff8e0;outline:2px solid var(--mustard)}
@@ -1357,6 +1362,8 @@ const feesHTML = () => { const a = ap(); return `<div class="policy">${careHTML(
 const upcoming = b => !!b.release_at && new Date(b.release_at) > new Date();
 const offShop = b => b.status === "hidden" || (upcoming(b) && b.release_tease === false);
 const outDay = b => fmtDay(new Date(b.release_at));
+/*NODAYYET*/ /* waiting with no release day: a far-off date stands in, so every "is it out yet" check still works. Never show that date */
+const NODAY = "2999-01-01", noDay = b => !!b.release_at && new Date(b.release_at).getFullYear() > 2900;
 const arrived = b => b.release_at && new Date(b.release_at) > new Date(b.created_at) ? b.release_at : b.created_at;
 const dayValue = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
 const tomorrowValue = () => dayValue(Date.now() + 864e5);
@@ -1521,7 +1528,7 @@ function renderGrid(keepCount) {
 /*RESERVEPAID*/
 const takenWord = b => b.status === "available" ? "On hold" : b.status === "reserved" ? "Reserved" : "Borrowed";
 /* what a card shows when the book can't go in the basket: a way onto its waiting list */
-const outHTML = b => upcoming(b) ? `<span class="out">Out ${esc(outDay(b))}</span>`
+const outHTML = b => upcoming(b) ? `<span class="out">${noDay(b) ? "Coming soon" : `Out ${esc(outDay(b))}`}</span>`
   : isAdmin ? `<span class="out">${takenWord(b)}</span>`
   : isMine(b) ? `<span class="out">${b.status === "reserved" ? "Reserved for you" : "You have it"}</span>`
   : hasSaved(b.id, "notify") ? `<button class="qa in" data-wait="${b.id}">On the list ✓</button>` : `<button class="qa" data-wait="${b.id}">Join waiting list</button>`;
@@ -1586,15 +1593,15 @@ function renderBookPage(id) {
         <dl class="meta">${rows.filter(r => r[0] !== "Author").map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join("")}</dl>
         ${isPick(b) ? `<div class="pickquote"><b>★ Recommended</b>${b.pick_note ? `<p>“${esc(b.pick_note)}”</p>` : ""}</div>` : ""}
         <p class="sum">${esc(b.summary || "No summary yet.")}</p>
-        ${twins.length ? `<p class="twins">Also on the shelf: ${twins.map(x => `<a href="#book-${x.id}">${esc(fmtLabel(x) || "another copy")}</a> <small>(${canBorrow(x) ? money(x.price) : upcoming(x) ? "out " + esc(outDay(x)) : x.status === "available" ? "on hold" : x.status === "reserved" ? "reserved" : "borrowed"})</small>`).join(" · ")}</p>` : ""}
+        ${twins.length ? `<p class="twins">Also on the shelf: ${twins.map(x => `<a href="#book-${x.id}">${esc(fmtLabel(x) || "another copy")}</a> <small>(${canBorrow(x) ? money(x.price) : upcoming(x) ? noDay(x) ? "coming soon" : "out " + esc(outDay(x)) : x.status === "available" ? "on hold" : x.status === "reserved" ? "reserved" : "borrowed"})</small>`).join(" · ")}</p>` : ""}
         ${isAdmin ? `<div class="card ownerbox"><div class="bigprice">${money(b.price)} <small class="sub" style="font-size:15px;font-weight:700">for ${RENTAL_DAYS} days</small></div>
-               <p class="sub" style="font-size:15px;margin:4px 0 12px">Status: <b>${{ available: "On the shelf", reserved: "Reserved", rented: "Lent out", hidden: "Hidden" }[b.status] || esc(b.status)}</b>.${upcoming(b) ? ` Comes out <b>${esc(outDay(b))}</b>${b.release_tease === false ? ", secret until then" : ", shown as Coming soon"}.` : ""} Only you see this box.</p>
+               <p class="sub" style="font-size:15px;margin:4px 0 12px">Status: <b>${{ available: "On the shelf", reserved: "Reserved", rented: "Lent out", hidden: "Hidden" }[b.status] || esc(b.status)}</b>.${noDay(b) ? ` <b>No release day yet</b>${b.release_tease === false ? ", secret until you release it" : ", shown as Coming soon"}.` : upcoming(b) ? ` Comes out <b>${esc(outDay(b))}</b>${b.release_tease === false ? ", secret until then" : ", shown as Coming soon"}.` : ""} Only you see this box.</p>
                <div class="rowbtns"><button class="btn" id="ownEdit">Edit this book</button><a class="btn light" href="#business" id="ownLoans">See what's on loan</a></div>
                <div class="pickedit"><label class="f" for="pickNote">${isPick(b) ? "★ Recommended on the home page. Your note:" : "Love this one? Recommend it on the home page"}</label>
                <textarea class="in" id="pickNote" maxlength="160" placeholder="One fun line, like: Made me laugh out loud on the jeepney!">${esc(b.pick_note || "")}</textarea>
                <div class="rowbtns" style="margin-top:8px"><button class="btn small" id="pickSave">${isPick(b) ? "Save note" : "★ Recommend this book"}</button>${isPick(b) ? `<button class="btn light small" id="pickOff">Stop recommending</button>` : ""}</div></div></div>`
         : upcoming(b)
-          ? `<div class="borrowedbox"><b>Coming ${esc(outDay(b))}</b>This one isn't out yet. It will cost ${money(b.price)} for ${RENTAL_DAYS} days. Add it to your wishlist so you can find it again.</div>`
+          ? `<div class="borrowedbox"><b>Coming ${noDay(b) ? "soon" : esc(outDay(b))}</b>This one isn't out yet. It will cost ${money(b.price)} for ${RENTAL_DAYS} days. Add it to your wishlist so you can find it again.</div>`
         : b.status === "available" && heldForOther(b)
           ? `<div class="borrowedbox"><b>On hold for the next reader</b>Someone on the waiting list gets first dibs until ${esc(fmtDay(new Date(b.hold_until)))}. Join the waiting list and you'll be next in line.</div>`
         : b.status === "available"
@@ -2831,16 +2838,17 @@ function drawWhen() {
   const el = $("whenBox"); if (!el) return;
   if (!$("newDay")) {
     el.innerHTML = `<h3>When do these books come out?</h3><p class="sub" style="margin:0" id="newDaySay"></p>
-    <div class="rowbtns"><input class="in" type="date" id="newDay" aria-label="Release day for new books" min="${tomorrowValue()}" style="width:auto;flex:1;min-width:170px"><button type="button" class="btn light small" id="newDayNo">Right away</button></div>
-    <label class="check" id="newTeaseRow"><input type="checkbox" id="newTease"> Show them as Coming soon before that day</label>`;
+    <div class="rowbtns"><input class="in" type="date" id="newDay" aria-label="Release day for new books" min="${tomorrowValue()}" style="width:auto;flex:1;min-width:170px"><button type="button" class="btn light small" id="newDayNo">Right away</button><button type="button" class="btn light small" id="newDayLater">No day yet</button></div>
+    <label class="check" id="newTeaseRow"><input type="checkbox" id="newTease"> Show them as Coming soon until then</label>`;
     onDay($("newDay"), v => { newDay = v; drawWhen(); });
     $("newDayNo").onclick = () => { newDay = ""; $("newDay").value = ""; drawWhen(); };
+    $("newDayLater").onclick = () => { newDay = NODAY; $("newDay").value = ""; drawWhen(); };
     $("newTease").onchange = e => { newTease = e.target.checked; drawWhen(); };
   }
   const on = newDayOn(); if (!on) newDay = "";
-  $("newDaySay").textContent = `${on ? `The books you add now come out ${dayWords(newDay)}, ${newTease ? "and show as Coming soon until then" : "and stay secret until then"}.` : "Right away. Or pick a day, and they come out by themselves at midnight."} Want different days? Each book below gets its own.`;
-  $("newDayNo").classList.toggle("hidden", !on); $("newTeaseRow").classList.toggle("hidden", !on); $("newTease").checked = newTease;
-  if (document.activeElement !== $("newDay")) $("newDay").value = newDay;
+  $("newDaySay").textContent = `${newDay === NODAY ? `The books you add now ${newTease ? "show as Coming soon, with no day yet" : "stay secret, with no day yet"}. They come out when you say so, in Bookshelf > Schedule releases.` : on ? `The books you add now come out ${dayWords(newDay)}, ${newTease ? "and show as Coming soon until then" : "and stay secret until then"}.` : "Right away. Or pick a day, and they come out by themselves at midnight. Not sure when? Tap No day yet."} Want different days? Each book below gets its own.`;
+  $("newDayNo").classList.toggle("hidden", !on); $("newDayLater").classList.toggle("hidden", newDay === NODAY); $("newTeaseRow").classList.toggle("hidden", !on); $("newTease").checked = newTease;
+  if (document.activeElement !== $("newDay")) $("newDay").value = newDay === NODAY ? "" : newDay;
   document.querySelectorAll(".daypick").forEach(paintDay);
 }
 /* typing a date passes through years like 0002, so half-typed days wait until she leaves the box */
@@ -2849,16 +2857,16 @@ function onDay(inp, set) {
   inp.onblur = () => { if (inp.value && !later(inp.value)) { toast("Pick a day after today."); inp.value = ""; set(""); } };
 }
 /* the small "Comes out" line on a card or a photo */
-const dayPick = () => `<div class="daypick"><label>Comes out <input class="in" type="date" data-day min="${tomorrowValue()}"></label><span data-now></span><label data-teaserow><input type="checkbox" data-tease> Coming soon</label></div>`;
+const dayPick = () => `<div class="daypick"><label>Comes out <input class="in" type="date" data-day min="${tomorrowValue()}"></label><span data-now></span><label><input type="checkbox" data-noday> No day yet</label><label data-teaserow><input type="checkbox" data-tease> Coming soon</label></div>`;
 const dayOwner = el => { const c = el.closest(".draft[data-id]"), s = el.closest("[data-send]"); return c ? drafts.find(d => String(d.id) === c.dataset.id) : s ? sendList.find(x => String(x.id) === s.dataset.send) : null; };
 function paintDay(el) {
   const o = dayOwner(el); if (!o) return; const v = dayOf(o), inp = el.querySelector("[data-day]");
-  if (document.activeElement !== inp) inp.value = v;
+  if (document.activeElement !== inp || v === NODAY) inp.value = v === NODAY ? "" : v; el.querySelector("[data-noday]").checked = v === NODAY;
   el.querySelector("[data-now]").textContent = v ? "" : "Right away"; el.querySelector("[data-teaserow]").classList.toggle("hidden", !v); el.querySelector("[data-tease]").checked = teaseOf(o);
 }
 document.addEventListener("change", e => {
   const el = e.target.closest && e.target.closest(".daypick"), o = el && dayOwner(el); if (!o) return;
-  if (e.target.matches("[data-tease]")) o.tease = e.target.checked; else if (!e.target.value || later(e.target.value)) o.day = e.target.value; else return;
+  if (e.target.matches("[data-tease]")) o.tease = e.target.checked; else if (e.target.matches("[data-noday]")) o.day = e.target.checked ? NODAY : ""; else if (!e.target.value || later(e.target.value)) o.day = e.target.value; else return;
   paintDay(el); if (el.closest(".draft")) keepCard(o);
 });
 document.addEventListener("focusout", e => {
@@ -3575,7 +3583,7 @@ async function sendPhotos() {
         if (boxRows.some(b => samePrint(b.hash, hash))) r.old++;
         else {
           for (let n = 0; ; n++) try {
-            const url = await uploadCover(pic), row = { path: url.split("/").pop(), hash, status: "new" }, day = dayOf(x); if (day) row.note = `release ${day} ${teaseOf(x) ? "soon" : "secret"}`;
+            const url = await uploadCover(pic), row = { path: url.split("/").pop(), hash, status: "new" }, day = dayOf(x); if (day) row.note = `release ${day === NODAY ? "unscheduled" : day} ${teaseOf(x) ? "soon" : "secret"}`;
             await uploadClean(pic, url); const { error } = await db.from("librow_photo_box").insert(row); if (error && error.code !== "23505") throw error; break;
           } catch (err) { if (n >= 3 || r.stop) { err.net = 1; throw err; } r.say = "The internet is slow. Trying again..."; drawBox(); await napFor(2000 * (n + 1)); }
           boxRows.push({ hash, status: "new" }); r.sent++;
@@ -3786,7 +3794,7 @@ const cardPic = d => d.preview ? `<img src="${d.preview}" alt="Your photo">` : c
 function cardSay(d) {
   if (d.state === "reading") return ["work", "Reading the cover..."];
   if (d.state === "looking") return ["work", "Looking for the book..."];
-  if (d.state === "saved") return ["ok", "Saved to your shelf ✓" + (d.out ? ` Comes out ${esc(dayWords(d.out))}.` : "")];
+  if (d.state === "saved") return ["ok", "Saved to your shelf ✓" + (d.out === NODAY ? " No release day yet." : d.out ? ` Comes out ${esc(dayWords(d.out))}.` : "")];
   if (d.state === "error") return ["bad", "Problem: " + esc(d.error || "")];
   if (d.state === "dupe" || isTwin(d)) { const t = twins.get(d.id) || { on: "shelf", title: d.data.title }, n = t.title ? `"${esc(tidyTitle(t.title))}"` : "the photo above"; return ["wait", t.on === "shelf" ? `Skipped: ${n} is already on your shelf.` : `Skipped: a second photo of ${n}.`]; }
   if (d.lookup === "failed") return ["bad", d.lost ? "Your phone lost this photo, sorry! Tap \"Change details\" and add the photo again." : `${d.why === "read" ? "Couldn't read this photo." : "The free book list didn't answer."} <button type="button" class="linkb" data-act="again">Try again</button>`];
@@ -3942,6 +3950,41 @@ async function bookHistory(b) {
 const setDeleted = async (id, on) => { const t = new Date().toISOString(); const { error } = await db.from("librow_books").update(on ? { deleted_at: t, status: "hidden", updated_at: t } : { deleted_at: null, status: "available", updated_at: t }).eq("id", id); if (error) throw error; };
 
 /* --- Bookshelf tab --- */
+/*WAITSHELF*/ let waitAll = false;
+const isWaiting = b => !b.deleted_at && b.status === "available" && upcoming(b);
+function drawWaiting(hit, searching) {
+  const box = $("waitBox"), all = adminBooks.filter(isWaiting), list = all.filter(hit).sort((x, y) => new Date(x.release_at) - new Date(y.release_at) || x.title.localeCompare(y.title));
+  const some = searching || waitAll ? list : list.slice(0, 8);
+  box.innerHTML = `<h3>Not out yet${all.length ? ` (${all.length})` : ""}</h3><p class="sub" style="margin:0 0 10px">${all.length ? "Nobody can borrow these yet. Changes to the day save by themselves." : "Books you're holding back will wait here. To hold some, tap Schedule releases."}</p>
+    ${some.map(b => `<div class="waitrow" data-wr="${b.id}">${b.cover_url ? `<img class="tthumb" src="${esc(b.cover_url)}" alt="">` : `<span class="tthumb"></span>`}
+      <div><b>${esc(bookLabel(b))}</b><div class="sub" style="font-size:14px;margin:0">${b.author ? esc(b.author) + " · " : ""}${money(b.price)}</div>
+        <div class="daypick"><label>Comes out <input class="in" type="date" data-wday min="${tomorrowValue()}" value="${noDay(b) ? "" : dayValue(b.release_at)}"></label><label><input type="checkbox" data-wno ${noDay(b) ? "checked" : ""}> No day yet</label><label><input type="checkbox" data-wtease ${b.release_tease === false ? "" : "checked"}> Coming soon</label></div></div>
+      <div class="rowbtns"><button class="btn small" data-edit="${b.id}">Edit</button><button class="btn light small" data-wout="${b.id}">Release now</button><button class="btn light small" data-hist="${b.id}">History</button></div></div>`).join("")}
+    ${all.length && !list.length ? `<p class="sub" style="margin:0">None of these match that search.</p>` : ""}${list.length > some.length ? `<button class="btn light small" id="waitMore">Show all ${list.length}</button>` : ""}`;
+}
+function wireWaiting(draw) {
+  const box = $("waitBox"), bookOf = el => adminBooks.find(x => x.id === el.closest("[data-wr]").dataset.wr);
+  const put = async (b, u) => { const { error } = await db.from("librow_books").update({ ...u, updated_at: new Date().toISOString() }).eq("id", b.id); if (error) { toast(error.message); return false; } Object.assign(b, u); loadBooks(); return true; };
+  box.onclick = async e => {
+    if (e.target.closest("#waitMore")) { waitAll = true; return draw(); }
+    const hb = e.target.closest("[data-hist]"); if (hb) return bookHistory(bookOf(hb));
+    const ed = e.target.closest("[data-edit]"); if (ed) return editBook(bookOf(ed));
+    const go = e.target.closest("[data-wout]"); if (!go || !armed(go, "Tap again")) return;
+    const b = bookOf(go), was = b.release_at; go.disabled = true;
+    if (!await put(b, { release_at: new Date().toISOString() })) { go.disabled = false; return; }
+    draw(); undoToast(`Out now: ${b.title}`, async () => { await put(b, { release_at: was }); if ($("waitBox")) draw(); });
+  };
+  /* a cleared day means "no day yet", never "out now": only Release now lets a book out */
+  box.onchange = async e => {
+    const el = e.target, row = el.closest("[data-wr]"); if (!row) return; const b = bookOf(el), day = row.querySelector("[data-wday]"), no = row.querySelector("[data-wno]"); let u;
+    if (el === no && !no.checked) { no.checked = true; day.focus(); return toast("Pick a day, or tap Release now."); }
+    if (el === day && day.value && !later(day.value)) return; /* half-typed */
+    if (el.matches("[data-wtease]")) u = { release_tease: el.checked };
+    else { if (el === no) day.value = ""; no.checked = !day.value; u = { release_at: new Date((day.value || NODAY) + "T00:00").toISOString() }; }
+    if (await put(b, u)) toast("Saved"); else if ($("waitBox")) draw();
+  };
+  box.addEventListener("focusout", e => { const d = e.target; if (!d.matches("[data-wday]") || !d.value || later(d.value)) return; const b = bookOf(d); toast("Pick a day after today."); d.value = noDay(b) ? "" : dayValue(b.release_at); });
+}
 async function renderShelf() {
   $("tabBody").innerHTML = `<div class="panel">Loading your shelf...</div>`;
   const [{ data, error }] = await Promise.all([db.from("librow_books").select("*").order("created_at", { ascending: false }), fetchRentals().catch(() => {})]);
@@ -3949,22 +3992,23 @@ async function renderShelf() {
   adminBooks = data;
   $("tabBody").innerHTML = `<div class="panel">
     <div class="rowbtns" style="margin:0 0 12px"><input class="in" id="shelfQ" type="search" placeholder="Search your shelf" style="flex:1;min-width:200px"><button class="btn small" id="relBtn">Schedule releases</button><button class="btn light small" id="newBook">Add a book by hand</button></div>
+    <div class="waitbox" id="waitBox"></div><h3 class="outhead">Already out</h3>
     <div class="scroll"><table><thead><tr><th></th><th>Title</th><th>Author</th><th>Price</th><th>Status</th><th></th></tr></thead><tbody id="shelfRows"></tbody></table></div>
     <p style="color:var(--soft);font-size:14px" id="shelfCount"></p></div><div id="goneBox"></div>`;
   const draw = () => {
     const q = norm($("shelfQ").value);
     const stats = bookStats(), hit = b => !q || norm([b.title, b.author, b.illustrator, catsOf(b).join(" ")].join(" ")).includes(q);
-    const kept = adminBooks.filter(b => !b.deleted_at), list = kept.filter(hit), allGone = adminBooks.filter(b => b.deleted_at), gone = allGone.filter(hit).sort((x, y) => String(y.deleted_at).localeCompare(String(x.deleted_at)));
-    $("shelfCount").textContent = `${list.length} of ${kept.length} books`;
+    const kept = adminBooks.filter(b => !b.deleted_at), shelf = kept.filter(b => !isWaiting(b)), list = shelf.filter(hit), allGone = adminBooks.filter(b => b.deleted_at), gone = allGone.filter(hit).sort((x, y) => String(y.deleted_at).localeCompare(String(x.deleted_at)));
+    $("shelfCount").textContent = `${list.length} of ${shelf.length} books`; drawWaiting(hit, !!q);
     $("goneBox").innerHTML = allGone.length ? `<div class="panel" style="margin-top:18px"><h3 style="font-size:22px;margin:0 0 4px">Deleted books</h3><p class="sub" style="margin:0 0 10px">Customers can't see these. Their history stays here, and in your Spreadsheet, Rentals and Sales.</p>
       ${gone.length ? `<div class="scroll"><table><thead><tr><th>Title</th><th>Deleted</th><th>Times rented</th><th>Earned</th><th></th></tr></thead><tbody>${gone.map(b => `<tr><td><b>${esc(b.title)}</b>${b.format || b.edition ? `<br><small class="tagline">${esc([b.format, b.edition].filter(Boolean).join(", "))}</small>` : ""}</td><td>${esc(new Date(b.deleted_at).toLocaleDateString())}</td><td>${stats[b.id]?.times || 0}</td><td>${money(stats[b.id]?.earned || 0)}</td><td style="white-space:nowrap"><button class="btn light small" data-hist="${b.id}">History</button> <button class="btn light small" data-restore="${b.id}">Put back</button></td></tr>`).join("")}</tbody></table></div>` : `<p class="sub">No deleted books match that search.</p>`}</div>` : "";
     $("shelfRows").innerHTML = list.map(b => `<tr>
       <td>${b.cover_url ? `<img class="tthumb" src="${esc(b.cover_url)}" alt="">` : `<span class="tthumb"></span>`}</td>
       <td><b>${esc(b.title)}</b>${fmtLabel(b) ? `<br><small class="tagline">${esc(fmtLabel(b))}</small>` : ""}</td><td>${esc(b.author || "")}</td><td>${money(b.price)}</td>
-      <td><span class="pill ${b.status}">${({ available: "On the shelf", reserved: "Reserved", rented: "Lent out", hidden: "Hidden" })[b.status] || esc(b.status)}</span>${upcoming(b) ? `<br><small class="tagline">Out ${esc(outDay(b))}${b.release_tease === false ? ", secret" : ""}</small>` : ""}</td>
+      <td><span class="pill ${b.status}">${({ available: "On the shelf", reserved: "Reserved", rented: "Lent out", hidden: "Hidden" })[b.status] || esc(b.status)}</span>${upcoming(b) ? `<br><small class="tagline">${noDay(b) ? "No day yet" : `Out ${esc(outDay(b))}`}${b.release_tease === false ? ", secret" : ""}</small>` : ""}</td>
       <td style="white-space:nowrap">${b.status === "available" ? `<button class="btn light small" data-lend="${b.id}">Mark as lent</button>` : ["rented", "reserved"].includes(b.status) ? `<button class="btn light small" data-back="${b.id}">Back on shelf</button>` : ""} <button class="btn light small" data-hist="${b.id}">History</button> <button class="btn light small" data-edit="${b.id}">Edit</button></td></tr>`).join("");
   };
-  draw();
+  draw(); wireWaiting(draw);
   $("shelfQ").oninput = draw;
   $("goneBox").onclick = async e => {
     const hb = e.target.closest("[data-hist]"); if (hb) return bookHistory(adminBooks.find(x => x.id === hb.dataset.hist));
@@ -4005,13 +4049,15 @@ function editBook(b) {
         <label class="f" for="edStatus">Status</label>
         <select class="in" id="edStatus"><option value="available">Available</option><option value="reserved">Reserved (waiting for pickup)</option><option value="rented">Rented out</option><option value="hidden">Hidden from shop</option></select>
         <label class="f" for="edRel">Release day (leave empty if it's out now)</label>
-        <div class="rowbtns" style="margin:0"><input class="in" id="edRel" type="date" style="flex:1;min-width:170px" value="${b.release_at && upcoming(b) ? dayValue(b.release_at) : ""}"><button type="button" class="btn light small" id="edRelNo">Out now</button></div>
-        <label class="check"><input type="checkbox" id="edTease" ${b.release_tease === false ? "" : "checked"}> Show it as Coming soon before that day</label>
+        <div class="rowbtns" style="margin:0"><input class="in" id="edRel" type="date" style="flex:1;min-width:170px" value="${b.release_at && upcoming(b) && !noDay(b) ? dayValue(b.release_at) : ""}"><button type="button" class="btn light small" id="edRelNo">Out now</button></div>
+        <label class="check"><input type="checkbox" id="edNoDay" ${noDay(b) ? "checked" : ""}> No day yet, I'll release it myself</label>
+        <label class="check"><input type="checkbox" id="edTease" ${b.release_tease === false ? "" : "checked"}> Show it as Coming soon until then</label>
         <div class="err" id="edErr"></div>
         <div class="rowbtns"><button class="btn" id="edSave">Save</button>${b.id ? `<button class="btn danger" id="edDel">Delete</button>` : ""}</div>
         <div id="edConfirm"></div>
       </div></div></div></div>`;
-  $("edStatus").value = b.status || "available"; $("edRelNo").onclick = () => $("edRel").value = "";
+  $("edStatus").value = b.status || "available"; $("edRelNo").onclick = () => { $("edRel").value = ""; $("edNoDay").checked = false; };
+  $("edNoDay").onchange = e => { if (e.target.checked) $("edRel").value = ""; }; $("edRel").oninput = () => { if ($("edRel").value) $("edNoDay").checked = false; };
   let newBlob = null;
   d.redraw = () => {
     $("edForm").querySelectorAll("[data-k]").forEach(el => { el.value = d.data[el.dataset.k] ?? ""; });
@@ -4033,7 +4079,7 @@ function editBook(b) {
     try {
       const row = { title: x.title.trim(), author: x.author || null, illustrator: x.illustrator || null, categories: x.categories || [], age_group: x.age_group || null, format: x.format || null, format_guess: !!(x.format && x.format_guess), thickness: x.thickness || null, condition: x.condition || null, store_price: x.store_price === "" || x.store_price == null ? null : Math.max(0, Number(x.store_price) || 0), edition: String(x.edition || "").trim() || null, summary: x.summary || null, price: Number(x.price || 0), status: $("edStatus").value, updated_at: new Date().toISOString() };
       if (Number(d.data.pages)) row.pages = Number(d.data.pages);
-      const rel = $("edRel").value; if (rel) row.release_at = new Date(rel + "T00:00").toISOString(); else if (b.release_at && upcoming(b)) row.release_at = null; /* a past release day stays, so New arrivals keeps counting from it */
+      const rel = $("edNoDay").checked ? NODAY : $("edRel").value; if (rel) row.release_at = new Date(rel + "T00:00").toISOString(); else if (b.release_at && upcoming(b)) row.release_at = null; /* a past release day stays, so New arrivals keeps counting from it */
       if (rel || b.release_tease === false) row.release_tease = $("edTease").checked;
       if (b.id && row.status !== b.status) { await fetchRentals().catch(() => {}); const o = inOpenOrder(b.id); if (o) throw new Error(`This book is in order ${o.code} (${o.customer_name}), so its status changes through On loan or Rentals. Everything else can be saved: set Status back to what it was.`); }
       if (newBlob) { $("edSave").textContent = "Cleaning the cover..."; row.cover_url = await uploadPhoto(newBlob); }
@@ -4492,13 +4538,15 @@ async function renderRentals() {
 /* --- Schedule releases: a day on each book, or one day for all the ticked ones --- */
 function releaseModal() {
   document.body.style.overflow = "hidden";
-  const all = adminBooks.filter(b => !b.deleted_at && b.status === "available"), chosen = new Set(), own = new Map(), planned = all.filter(upcoming).sort((a, b) => new Date(a.release_at) - new Date(b.release_at));
+  const all = adminBooks.filter(b => !b.deleted_at && b.status === "available"), chosen = new Set(), own = new Map(), undated = all.filter(noDay), planned = all.filter(b => upcoming(b) && !noDay(b)).sort((a, b) => new Date(a.release_at) - new Date(b.release_at));
   $("layer").innerHTML = `<div class="scrim"><div class="modal authbox" role="dialog" aria-modal="true" aria-label="Schedule releases" style="max-width:560px"><button class="x" aria-label="Close">&times;</button>
-    <h2>Schedule releases</h2><p class="sub">Give each book its own day in the list. Or tick a few and pick one day for all of them. They come out by themselves at midnight, and count as new from then.</p>
+    <h2>Schedule releases</h2><p class="sub">Give each book its own day in the list. Or tick a few and pick one day for all of them. They come out by themselves at midnight, and count as new from then. Not sure when? Use No day yet, and come back here to release them.</p>
+    ${undated.length ? `<p style="margin:10px 0 0"><button type="button" class="linkbtn" id="rlUndated">Tick the ${undated.length} with no day yet</button></p>` : ""}
     ${planned.length ? `<p style="margin:10px 0 0"><button type="button" class="linkbtn" id="rlPlan">Tick the ${planned.length} already scheduled</button></p>` : ""}
     <form id="rlForm" novalidate>
       <label class="f" for="rlDay">One day for the ticked books</label><input class="in" id="rlDay" type="date" min="${tomorrowValue()}">
-      <label class="check"><input type="checkbox" id="rlTease" checked> Show them as Coming soon before that day</label>
+      <label class="check"><input type="checkbox" id="rlNoDay"> No day yet, I'll release them myself</label>
+      <label class="check"><input type="checkbox" id="rlTease" checked> Show them as Coming soon until then</label>
       <label class="f" for="rlQ">Books</label><input class="in" id="rlQ" type="search" placeholder="Search a title, author or category">
       <div class="rowbtns" style="margin:8px 0 0"><button type="button" class="btn light small" id="rlAll">Tick all shown</button><button type="button" class="btn light small" id="rlNone">Clear ticks</button></div>
       <div class="picklist" id="rlList" style="max-height:46vh"></div>
@@ -4507,15 +4555,17 @@ function releaseModal() {
       <button class="btn light" style="width:100%;margin-top:8px" id="rlNow" type="button">Release the ticked books now</button>
     </form></div></div>`;
   const rows = () => { const q = norm($("rlQ").value).trim(); return all.filter(b => !q || norm([b.title, b.author, fmtLabel(b), catsOf(b).join(" ")].join(" ")).includes(q)).sort((a, b) => a.title.localeCompare(b.title)); };
-  const byDay = b => upcoming(b) ? dayValue(b.release_at) : "", batch = () => [...chosen].filter(id => !own.has(id));
-  const sum = () => { const n = chosen.size, day = $("rlDay").value, any = all.some(b => chosen.has(b.id) && upcoming(b)), t = own.size + (later(day) ? batch().length : 0), now = [...own.values()].filter(v => !v).length; $("rlGo").textContent = own.size ? `Save the day${t === 1 ? "" : "s"} for ${t} book${t === 1 ? "" : "s"}${now ? ` (${now} come${now === 1 ? "s" : ""} out now)` : ""}` : !n ? "Pick at least one book" : `Release ${n} book${n === 1 ? "" : "s"}${later(day) ? " on " + dayWords(day) : ""}`; $("rlNow").classList.toggle("hidden", !any); $("rlErr").textContent = ""; };
-  const draw = () => { const l = rows(); $("rlAll").textContent = `Tick all ${l.length} shown`; $("rlList").innerHTML = l.length ? l.map(b => `<div class="plrow"><label><input type="checkbox" value="${esc(b.id)}" ${chosen.has(b.id) ? "checked" : ""}> <span>${esc(bookLabel(b))}<small>${esc(b.author || "")}</small></span></label><input class="in" type="date" data-own="${esc(b.id)}" aria-label="Release day for ${esc(b.title)}" min="${tomorrowValue()}" value="${own.has(b.id) ? own.get(b.id) : byDay(b)}"></div>`).join("") : `<p class="sub" style="margin:8px 0">No books match.</p>`; sum(); };
-  const setOwn = (id, v) => { v === byDay(all.find(b => b.id === id)) ? own.delete(id) : own.set(id, v); sum(); };
-  $("rlQ").oninput = draw; $("rlDay").onchange = sum;
+  const theDay = () => $("rlNoDay").checked ? NODAY : $("rlDay").value, byDay = b => noDay(b) ? NODAY : upcoming(b) ? dayValue(b.release_at) : "", batch = () => [...chosen].filter(id => !own.has(id));
+  const sum = () => { const n = chosen.size, day = theDay(), any = all.some(b => chosen.has(b.id) && upcoming(b)), t = own.size + (later(day) ? batch().length : 0), now = [...own.values()].filter(v => !v).length; $("rlGo").textContent = own.size ? `Save the day${t === 1 ? "" : "s"} for ${t} book${t === 1 ? "" : "s"}${now ? ` (${now} come${now === 1 ? "s" : ""} out now)` : ""}` : !n ? "Pick at least one book" : day === NODAY ? `${$("rlTease").checked ? "Show" : "Hide"} ${n} book${n === 1 ? "" : "s"} ${$("rlTease").checked ? "as Coming soon" : "until I release " + (n === 1 ? "it" : "them")}` : `Release ${n} book${n === 1 ? "" : "s"}${later(day) ? " on " + dayWords(day) : ""}`; $("rlNow").classList.toggle("hidden", !any); $("rlErr").textContent = ""; };
+  const draw = () => { const l = rows(); $("rlAll").textContent = `Tick all ${l.length} shown`; $("rlList").innerHTML = l.length ? l.map(b => `<div class="plrow"><label><input type="checkbox" value="${esc(b.id)}" ${chosen.has(b.id) ? "checked" : ""}> <span>${esc(bookLabel(b))}<small>${esc(b.author || "")}${noDay(b) ? `${b.author ? " · " : ""}No day yet` : ""}</small></span></label><input class="in" type="date" data-own="${esc(b.id)}" aria-label="Release day for ${esc(b.title)}" min="${tomorrowValue()}" value="${own.has(b.id) ? own.get(b.id) : noDay(b) ? "" : byDay(b)}"></div>`).join("") : `<p class="sub" style="margin:8px 0">No books match.</p>`; sum(); };
+  const setOwn = (id, v) => { const was = byDay(all.find(b => b.id === id)); v === was || (!v && was === NODAY) ? own.delete(id) : own.set(id, v); sum(); };
+  $("rlQ").oninput = draw; $("rlDay").onchange = () => { if ($("rlDay").value) $("rlNoDay").checked = false; sum(); }; $("rlTease").onchange = sum;
+  $("rlNoDay").onchange = () => { if ($("rlNoDay").checked) $("rlDay").value = ""; sum(); };
+  if ($("rlUndated")) $("rlUndated").onclick = () => { undated.forEach(b => chosen.add(b.id)); draw(); };
   $("rlAll").onclick = () => { rows().forEach(b => chosen.add(b.id)); draw(); };
   $("rlNone").onclick = () => { chosen.clear(); draw(); };
-  if ($("rlPlan")) $("rlPlan").onclick = () => { planned.forEach(b => chosen.add(b.id)); $("rlDay").value = dayValue(planned[0].release_at); $("rlTease").checked = planned[0].release_tease !== false; draw(); };
-  $("rlList").addEventListener("focusout", e => { const c = e.target; if (!c.dataset.own || !c.value || later(c.value)) return; toast("Pick a day after today."); c.value = byDay(all.find(b => b.id === c.dataset.own)); setOwn(c.dataset.own, c.value); });
+  if ($("rlPlan")) $("rlPlan").onclick = () => { planned.forEach(b => chosen.add(b.id)); $("rlDay").value = dayValue(planned[0].release_at); $("rlNoDay").checked = false; $("rlTease").checked = planned[0].release_tease !== false; draw(); };
+  $("rlList").addEventListener("focusout", e => { const c = e.target; if (!c.dataset.own || !c.value || later(c.value)) return; toast("Pick a day after today."); { const d = byDay(all.find(b => b.id === c.dataset.own)); c.value = d === NODAY ? "" : d; } setOwn(c.dataset.own, c.value); });
   $("rlList").onchange = e => { const c = e.target; if (c.dataset.own) { if (!c.value || later(c.value)) setOwn(c.dataset.own, c.value); return; } if (c.type !== "checkbox") return; c.checked ? chosen.add(c.value) : chosen.delete(c.value); sum(); };
   draw();
   const save = async (sets, msg) => { /* sets: [[book ids, what changes], ...] */
@@ -4534,14 +4584,14 @@ function releaseModal() {
   };
   $("rlNow").onclick = () => { const ids = all.filter(b => chosen.has(b.id) && upcoming(b)).map(b => b.id); if (ids.length && armed($("rlNow"), `Tap again to release ${ids.length} now`)) save([[ids, { release_at: new Date().toISOString() }]], `Out now: ${ids.length} book${ids.length === 1 ? "" : "s"}`); };
   $("rlForm").onsubmit = e => {
-    e.preventDefault(); const day = $("rlDay").value, err = $("rlErr"); err.textContent = "";
+    e.preventDefault(); const day = theDay(), err = $("rlErr"); err.textContent = "";
     if (!chosen.size && !own.size) { err.textContent = "Pick at least one book."; return; }
     const rest = batch(), sets = new Map(), add = (id, d) => { const b = all.find(b => b.id === id), soon = upcoming(b) && own.has(id) ? b.release_tease !== false : $("rlTease").checked, k = d + "|" + soon; if (!sets.has(k)) sets.set(k, [[], d ? { release_at: new Date(d + "T00:00").toISOString(), release_tease: soon } : { release_at: new Date().toISOString() }]); sets.get(k)[0].push(id); };
-    if (rest.length && !day) { err.textContent = own.size ? `${rest.length} ticked book${rest.length === 1 ? " has" : "s have"} no day yet. Pick one above, or on the book.` : "Pick the release day."; $("rlDay").focus(); return; }
+    if (rest.length && !day) { err.textContent = own.size ? `${rest.length} ticked book${rest.length === 1 ? " still needs" : "s still need"} a day. Pick one above, or on the book.` : "Pick the release day, or tick No day yet."; $("rlDay").focus(); return; }
     if (rest.length && !later(day)) { err.textContent = "Pick a day after today."; return; }
     own.forEach((d, id) => add(id, d)); rest.forEach(id => add(id, day));
     const n = own.size + rest.length;
-    save([...sets.values()], own.size ? `Release day${n === 1 ? "" : "s"} saved for ${n} book${n === 1 ? "" : "s"}` : `${n} book${n === 1 ? "" : "s"} will come out ${dayWords(day)}`);
+    save([...sets.values()], own.size ? `Release day${n === 1 ? "" : "s"} saved for ${n} book${n === 1 ? "" : "s"}` : day === NODAY ? `${n} book${n === 1 ? "" : "s"} ${$("rlTease").checked ? (n === 1 ? "shows" : "show") + " as Coming soon" : (n === 1 ? "stays" : "stay") + " secret"} until you release ${n === 1 ? "it" : "them"}` : `${n} book${n === 1 ? "" : "s"} will come out ${dayWords(day)}`);
   };
 }
 
