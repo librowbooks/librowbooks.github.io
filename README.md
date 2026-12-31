@@ -24,3 +24,5 @@ The site moved here on 2026-12-30 from https://tiffany-is-awesome.github.io/My-O
 A paid order (screenshot sent or payment confirmed) stays reserved until the owner taps Mark as lent; only unpaid orders expire by themselves. Anyone else who wants a reserved or lent book joins its waiting list, also by itself when two people check out the same book.
 
 - 2026-12-30: patches/home-edit.py, run after payment-page.py, membership-pay.py and shelf-fit.py. The owner edits the home page in place; words hm_* in about_page.
+
+Books at a time: settings `max_books_guest` and `max_books_member` (0 = no limit), edited in Business > Settings and on the Payment page. Reserved and borrowed books both count. The trigger `librow_items_limit` enforces it; walk-ins and the owner are never limited. The old setting `sub_max_books` stays 0.

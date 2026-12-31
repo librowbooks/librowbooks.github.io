@@ -1310,7 +1310,7 @@ const norm = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u030
 const COLORS = ["#a3413a","#2b4570","#1f5f66","#4c6b3c","#c9862e","#6b4a7a","#b5583e","#24324f","#8a3a52","#3c6e5c"];
 const hash = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 
-let books = [], settings = { default_price: 1.5, pickup_info: "", new_weeks: 4, currency: "₱", late_fee_per_day: 5, damage_policy: "", allow_extend: true, hold_hours: 48, about_text: "", pickup_spot: "", pickup_hours: "", faq: "", sub_enabled: true, sub_name: "Lib'row Membership", sub_price: 150, sub_period: "month", sub_conditions: "", sub_free_rentals: true, sub_max_books: 3, late_fee_max: 0, deposit_amount: 0, care_note: "Please do not damage, tear, burn, or write on the books. A fee will be charged for any damage." };
+let books = [], settings = { default_price: 1.5, pickup_info: "", new_weeks: 4, currency: "₱", late_fee_per_day: 5, damage_policy: "", allow_extend: true, hold_hours: 48, about_text: "", pickup_spot: "", pickup_hours: "", faq: "", sub_enabled: true, sub_name: "Lib'row Membership", sub_price: 150, sub_period: "month", sub_conditions: "", sub_free_rentals: true, max_books_member: 2, max_books_guest: 2, late_fee_max: 0, deposit_amount: 0, care_note: "Please do not damage, tear, burn, or write on the books. A fee will be charged for any damage." };
 /* two-tap safety: the first tap asks "Sure?", the second does it */
 function armed(btn, ask) {
   if (btn.dataset.armed) return true;
@@ -1407,8 +1407,38 @@ function toast(msg, action) {
 }
 function saveBag() { try { localStorage.setItem("librow-bag", JSON.stringify(bag)); } catch (e) {} $("bagCount").textContent = bag.length; $("bagCount").classList.toggle("hidden", !bag.length); }
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+/* how many books one customer can have at once (reserved + borrowed), members and non-members apart; 0 = no limit.
+   The database counts and has the last word (trigger librow_items_limit); this keeps people from paying for too many. */
+let myLimit = null;
+const maxOf = k => Math.max(0, Math.floor(Number(settings[k]) || 0)), nBooks = n => `${n} book${n === 1 ? "" : "s"}`;
+const limitMax = () => { if (me) return myLimit ? Number(myLimit.max) || 0 : 0; const g = maxOf("max_books_guest"), m = maxOf("max_books_member"); return g && m ? Math.max(g, m) : 0; };
+const limitOut = () => me && myLimit ? Number(myLimit.out) || 0 : 0;
+const limitLeft = () => isAdmin || !limitMax() ? Infinity : Math.max(0, limitMax() - limitOut());
+const limitSay = () => `You can have ${nBooks(limitMax())} at a time${limitOut() ? `, and you already have ${limitOut()}` : ""}`;
+async function loadLimit() {
+  if (!me) { myLimit = null; return; }
+  const { data, error } = await db.rpc("librow_my_limit"); if (!error) myLimit = data;
+}
+async function freshLimit() { /* the basket may have been open for days, or the owner changed the number */
+  if (!me || isAdmin) return;
+  const was = JSON.stringify(myLimit); await loadLimit();
+  if (JSON.stringify(myLimit) !== was && !payProof && !$("cartRoot").querySelector(".done") && !$("cartRoot").contains(document.activeElement) && location.hash === "#cart") renderCart();
+}
+function overLimitHTML(n) {
+  const left = limitLeft(), more = !myLimit?.member && subOn() && (!maxOf("max_books_member") || maxOf("max_books_member") > limitMax());
+  return `<div class="panel" id="overLimit" role="alert"><h2 style="font-size:28px">${left ? "That's a few too many" : "You're all booked up!"}</h2>
+    <p class="sub">${esc(limitSay())}. ${left ? `Please remove ${nBooks(n - left)} from your basket to continue.` : `Bring ${limitOut() === 1 ? "it" : "one"} back first, then you can borrow again. Your basket will wait for you.`}</p>
+    <div class="rowbtns">${more ? `<a class="btn" href="#membership">Members can have ${maxOf("max_books_member") || "even more"} at a time</a>` : ""}${left ? "" : `<a class="btn light" href="#account">See my books</a>`}</div></div>`;
+}
+function limitLineHTML() {
+  const t = ap(), w = k => ed(t[k], { p: k }), wrap = (x, id = "") => `<p class="sub"${id} style="font-size:14px;margin:0 0 6px">${x}</p>`;
+  if (abEditing) return wrap(`${w("co_lim_a")} ${edNum("max_books_guest", maxOf("max_books_guest"))} ${w("co_lim_b")}<br><span class="edhint">Members see this number instead: ${edNum("max_books_member", maxOf("max_books_member"))} (0 = no limit)</span>`, ' id="limLine"');
+  const n = isAdmin ? maxOf("max_books_guest") : limitMax(); if (!n || !(t.co_lim_a + t.co_lim_b).trim()) return "";
+  return wrap(`${esc(t.co_lim_a)} ${n} ${esc(n === 1 && t.co_lim_b === AP_DEF().co_lim_b ? "book at a time." : t.co_lim_b)}${!isAdmin && limitOut() ? ` You already have ${limitOut()}.` : ""}`);
+}
 function addToBag(id) {
   if (bag.includes(id)) return toast("Already in your basket", ["View basket", "#cart"]);
+  if (bag.length >= limitLeft()) return toast(limitSay(), bag.length ? ["View basket", "#cart"] : null);
   if (bag.length >= 10) return toast("You can rent up to 10 books at a time");
   bag.push(id); saveBag(); toast("Added to your basket", ["View basket", "#cart"]); refreshAddButtons();
 }
@@ -1842,15 +1872,17 @@ function renderCart(doneCode) {
     root.innerHTML = `<h1>Basket</h1>${cartNote}<div class="empty"><div class="openbook basket" aria-hidden="true"><svg class='bk' viewBox='0 0 240 180'><path d='M48 92 C48 6 192 6 192 92' fill='none' stroke='#8d5d31' stroke-width='12' stroke-linecap='round'/><path d='M48 92 C48 6 192 6 192 92' fill='none' stroke='#b07a45' stroke-width='7' stroke-linecap='round'/><g transform='rotate(-10 75.0 122)'><rect x='62' y='36' width='26' height='86' rx='3' fill='#a3413a'/><rect x='84' y='36' width='4' height='86' rx='2' fill='#000' opacity='.18'/><rect x='62' y='44' width='26' height='2' fill='#e7c98f'/><rect x='62' y='48' width='26' height='1.2' fill='#e7c98f'/><rect x='68.5' y='58' width='13.0' height='25.8' rx='1.5' fill='#e7c98f' opacity='.85'/></g><g transform='rotate(0 105.0 122)'><rect x='90' y='24' width='30' height='98' rx='3' fill='#1f5f66'/><rect x='116' y='24' width='4' height='98' rx='2' fill='#000' opacity='.18'/><rect x='90' y='32' width='30' height='2' fill='#e7c98f'/><rect x='90' y='36' width='30' height='1.2' fill='#e7c98f'/><rect x='97.5' y='46' width='15.0' height='29.4' rx='1.5' fill='#e7c98f' opacity='.85'/></g><g transform='rotate(0 134.0 122)'><rect x='122' y='34' width='24' height='88' rx='3' fill='#e0a33a'/><rect x='142' y='34' width='4' height='88' rx='2' fill='#000' opacity='.18'/><rect x='122' y='42' width='24' height='2' fill='#e7c98f'/><rect x='122' y='46' width='24' height='1.2' fill='#e7c98f'/><rect x='128.0' y='56' width='12.0' height='26.4' rx='1.5' fill='#e7c98f' opacity='.85'/></g><g transform='rotate(8 162.0 122)'><rect x='148' y='30' width='28' height='92' rx='3' fill='#2b4570'/><rect x='172' y='30' width='4' height='92' rx='2' fill='#000' opacity='.18'/><rect x='148' y='38' width='28' height='2' fill='#e7c98f'/><rect x='148' y='42' width='28' height='1.2' fill='#e7c98f'/><rect x='155.0' y='52' width='14.0' height='27.599999999999998' rx='1.5' fill='#e7c98f' opacity='.85'/></g><path d='M30 98 H210 L194 168 Q192 176 184 176 H56 Q48 176 46 168 Z' fill='#b07a45'/><path d='M35.3 108 H204.7' stroke='#8d5d31' stroke-width='2.5' opacity='.85'/><path d='M38.1 120 H201.9' stroke='#8d5d31' stroke-width='2.5' opacity='.85'/><path d='M40.8 132 H199.2' stroke='#8d5d31' stroke-width='2.5' opacity='.85'/><path d='M43.6 144 H196.4' stroke='#8d5d31' stroke-width='2.5' opacity='.85'/><path d='M46.3 156 H193.7' stroke='#8d5d31' stroke-width='2.5' opacity='.85'/><path d='M49.1 168 H190.9' stroke='#8d5d31' stroke-width='2.5' opacity='.85'/><path d='M48 100 L53.8 174' stroke='#c9935a' stroke-width='3' opacity='.55'/><path d='M62 100 L66.6 174' stroke='#c9935a' stroke-width='3' opacity='.55'/><path d='M76 100 L79.5 174' stroke='#c9935a' stroke-width='3' opacity='.55'/><path d='M90 100 L92.4 174' stroke='#c9935a' stroke-width='3' opacity='.55'/><path d='M104 100 L105.3 174' stroke='#c9935a' stroke-width='3' opacity='.55'/><path d='M118 100 L118.2 174' stroke='#c9935a' stroke-width='3' opacity='.55'/><path d='M132 100 L131.0 174' stroke='#c9935a' stroke-width='3' opacity='.55'/><path d='M146 100 L143.9 174' stroke='#c9935a' stroke-width='3' opacity='.55'/><path d='M160 100 L156.8 174' stroke='#c9935a' stroke-width='3' opacity='.55'/><path d='M174 100 L169.7 174' stroke='#c9935a' stroke-width='3' opacity='.55'/><path d='M188 100 L182.6 174' stroke='#c9935a' stroke-width='3' opacity='.55'/><rect x='24' y='88' width='192' height='16' rx='8' fill='#8d5d31'/><rect x='28' y='91' width='184' height='4' rx='2' fill='#c9935a' opacity='.7'/></svg><span class="sp"><svg viewBox='0 0 20 20'><path d='M10 0c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10z' fill='currentColor'/></svg></span><span class="sp"><svg viewBox='0 0 20 20'><path d='M10 0c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10z' fill='currentColor'/></svg></span><span class="sp"><svg viewBox='0 0 20 20'><path d='M10 0c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10z' fill='currentColor'/></svg></span><span class="sp"><svg viewBox='0 0 20 20'><path d='M10 0c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10z' fill='currentColor'/></svg></span></div><h2>Your basket is empty</h2><p>Find something good to read.</p><a class="btn" href="#books">Browse books</a></div>`;
     return;
   }
-  if (!me) {
+  const over = !!me && !isAdmin && items.length > limitLeft();
+  if (!me || over) {
     root.innerHTML = `<h1>Basket <span class="sub" style="font-size:18px;font-family:'Manrope',sans-serif">${items.length} book${items.length === 1 ? "" : "s"}</span></h1>
-      <div class="cartgrid">
+      ${over ? cartNote : ""}<div class="cartgrid">
         <div class="panel">${items.map(b => `<div class="line"><div class="mini">${coverHTML(b, false)}</div><div class="t">${esc(b.title)}<small>${esc(b.author || "")}${fmtLabel(b) ? " · " + esc(fmtLabel(b)) : ""}</small></div><b>${money(b.price)}</b><button class="rm" data-rm="${b.id}">Remove</button></div>`).join("")}
           <div class="total" style="margin:14px 0 0"><span>Total for ${RENTAL_DAYS} days</span><span>${money(total)}</span></div></div>
-        <div class="panel"><h2 style="font-size:28px">Almost there!</h2><p class="sub">Sign in or make a free account to reserve these books. Your basket will wait for you.</p>
-          <div class="rowbtns"><button class="btn" id="cUp">Create account</button><button class="btn light" id="cIn">Sign in</button></div></div>
+        ${over ? overLimitHTML(items.length) : `<div class="panel"><h2 style="font-size:28px">Almost there!</h2><p class="sub">Sign in or make a free account to reserve these books. Your basket will wait for you.</p>
+          <div class="rowbtns"><button class="btn" id="cUp">Create account</button><button class="btn light" id="cIn">Sign in</button></div></div>`}
       </div>`;
     root.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { bag = bag.filter(x => x !== b.dataset.rm); saveBag(); renderCart(); });
+    if (over) return;
     $("cUp").onclick = () => authModal("signup", "Make a free account to reserve your books. Your basket will wait for you.");
     $("cIn").onclick = () => authModal("signin");
     return;
@@ -1862,7 +1894,8 @@ function renderCart(doneCode) {
       <div class="panel">
         ${items.map(b => `<div class="line"><div class="mini">${coverHTML(b, false)}</div><div class="t">${esc(b.title)}<small>${esc(b.author || "")}${fmtLabel(b) ? " · " + esc(fmtLabel(b)) : ""}</small></div><b>${money(b.price)}</b>${isAdmin ? "" : `<button class="rm" data-rm="${b.id}" aria-label="Remove ${esc(b.title)}">Remove</button>`}</div>`).join("")}
         <div class="total" style="margin:14px 0 4px"><span>${w("co_total")} ${RENTAL_DAYS} days</span><span>${memFree ? `<s style="color:var(--soft);font-weight:400;margin-right:8px">${money(total)}</s>${money(0)}` : money(total)}</span></div>
-        ${memFree ? `<p class="sub" style="font-size:14px;margin:0 0 6px">Free with your membership${Number(settings.sub_max_books) > 0 ? ` (up to ${Number(settings.sub_max_books)} books at a time)` : ""}.</p>` : isAdmin || !subOn() ? "" : `<p class="sub" style="font-size:14px;margin:0 0 6px">Borrow often? <a href="#membership">See the membership</a>.</p>`}
+        ${memFree ? `<p class="sub" style="font-size:14px;margin:0 0 6px">Free with your membership.</p>` : isAdmin || !subOn() ? "" : `<p class="sub" style="font-size:14px;margin:0 0 6px">Borrow often? <a href="#membership">See the membership</a>.</p>`}
+        ${limitLineHTML()}
         ${Number(settings.deposit_amount) > 0 ? `<p class="sub" style="font-size:14px;margin:0 0 6px">Plus a refundable ${money(settings.deposit_amount)} deposit, paid at pickup and given back when you return the books.</p>` : ""}
         <p class="sub" style="font-size:14px;margin:0" id="returnBy"></p>
         <p style="margin:14px 0 0">${E ? w("co_more") : `<a href="#books">${esc(t.co_more)}</a>`}</p>
@@ -1906,6 +1939,8 @@ function renderCart(doneCode) {
     if ($("oDate").value && isClosedDay(new Date($("oDate").value + "T12:00"))) { err.textContent = "We're closed on that day. Please pick another pickup day."; $("oDate").focus(); return; }
     const payment = (document.querySelector('input[name="pay"]:checked') || {}).value || "cash", proof = needsProof(payment) && toPay > 0;
     if (proof && !payProof) { err.textContent = `Please add a screenshot of your ${payName(payment)} payment first.`; $("proofBox").scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+    await loadLimit();
+    if (bag.length > limitLeft()) { err.textContent = `${limitSay()}. Please remove ${nBooks(bag.length - limitLeft())} from your basket.${proof ? " If you already paid, don't pay again. Send us a message and we'll sort it out." : ""}`; return; }
     const place = $("placeBtn"); place.disabled = true; place.textContent = proof ? "Sending your screenshot..." : "Reserving...";
     let proofPath = null;
     if (proof) {
@@ -2129,10 +2164,11 @@ const heldForOther = b => holdLive(b) && !(me && b.hold_for === me.id);
 const canBorrow = b => b.status === "available" && !upcoming(b) && !heldForOther(b);
 const hasSaved = (id, kind) => saved.some(x => x.book_id === id && x.kind === kind);
 async function loadSaved() {
-  saved = []; myBorrowed = new Set(); myOpen = {}; if (!me) return;
+  saved = []; myBorrowed = new Set(); myOpen = {}; if (!me) { myLimit = null; return; }
   const [a, b] = await Promise.all([
     db.from("librow_saved").select("book_id,kind").eq("user_id", me.id),
     db.from("librow_rentals").select("status, librow_rental_items(book_id)").eq("user_id", me.id),
+    loadLimit(),
   ]);
   saved = a.data || [];
   (b.data || []).filter(r => ["requested", "picked_up"].includes(r.status)).forEach(r => (r.librow_rental_items || []).forEach(i => { if (i.book_id) myOpen[i.book_id] = r.status === "requested" ? "reserved" : "rented"; }));
@@ -2250,7 +2286,7 @@ const AP_DEF = () => ({
   hm_pick_tag: "Our picks", hm_pick: "Recommended books", hm_find_tag: "For every reader", hm_find: "Find your shelf",
   hm_how_tag: "How it works", hm_how: "Borrowing is easy", hm_steps: [{ t: "Pick your books", p: "Browse the shelf, add a few to your basket and pay online." }, { t: "Pick them up", p: "Grab them at our pickup spot on the day you choose." }, { t: "Bring them back", p: "Return them within 7 days. That's it!" }],
   hm_mem_tag: "Read more, pay less", hm_mem_btn: "See the membership", hm_more: "Browse all books",
-  co_title: "Basket", co_msg: "", co_total: "Total for", co_more: "+ Add more books", co_details: "Your details", co_name: "Your name", co_contact: "Phone or email", co_contact_ph: "So we can confirm your pickup", co_date: "Pickup day", co_notes: "Notes (optional)", co_notes_ph: "Best time to pick up, questions...", co_pay: "Payment method",
+  co_title: "Basket", co_msg: "", co_total: "Total for", co_more: "+ Add more books", co_lim_a: "You can have up to", co_lim_b: "books at a time.", co_details: "Your details", co_name: "Your name", co_contact: "Phone or email", co_contact_ph: "So we can confirm your pickup", co_date: "Pickup day", co_notes: "Notes (optional)", co_notes_ph: "Best time to pick up, questions...", co_pay: "Payment method",
   co_btn: "Confirm order", co_free: "Nothing is charged now.", co_agree: "By reserving, you agree to bring the books back on time and in good shape.",
   pf_send: "Send", pf_to: "to:", pf_steps: ["Take a screenshot of the payment", "Add the screenshot here"], pf_btn: "Add payment screenshot", pf_priv: "Only Lib'row's owner can see it.",
   done_title: "Reserved!", done_code: "Your pickup code is", done_got: "We got your", done_got2: "screenshot.", done_show: "Show this code when you pick up.", done_msg: "We'll message", done_msg2: "to confirm.",
@@ -2298,7 +2334,7 @@ function wireEditable(root) {
     });
     el.addEventListener("blur", () => { if (abPending.size) abQueue([...abPending][0], true); });
   });
-  root.querySelectorAll(".edn[data-k]").forEach(el => el.addEventListener("input", () => { settings[el.dataset.k] = Math.max(0, Number(el.value || 0)); abQueue(el.dataset.k); }));
+  root.querySelectorAll(".edn[data-k]").forEach(el => el.addEventListener("input", () => { if (/^max_books_/.test(el.dataset.k) && el.value.trim() === "") return; settings[el.dataset.k] = Math.max(0, Number(el.value || 0)); abQueue(el.dataset.k); }));
 }
 function renderFoot() {
   const a = ap(), box = $("footEd"); if (!box) return;
@@ -2660,7 +2696,7 @@ async function renderMembers() {
         <div><label class="f" for="spPer">Every</label><select class="in" id="spPer">${Object.keys(PERIODS).map(k => `<option value="${k}" ${k === (settings.sub_period || "month") ? "selected" : ""}>${k}</option>`).join("")}</select></div>
       </div>
       <label class="check"><input type="checkbox" id="spFree" ${settings.sub_free_rentals === false || settings.sub_free_rentals === "false" ? "" : "checked"}> Members borrow books for free</label>
-      <label class="f" for="spMax">Books a member can have at once (0 = no limit)</label><input class="in" id="spMax" type="number" min="0" max="20" step="1" value="${esc(settings.sub_max_books ?? 3)}" style="max-width:160px">
+      <label class="f" for="spMax">Books a member can have at once (0 = no limit)</label><input class="in" id="spMax" type="number" min="0" max="20" step="1" value="${maxOf("max_books_member")}" style="max-width:160px">
       <label class="f" for="spCond">Conditions shown to customers (one per line)</label><textarea class="in" id="spCond" rows="6">${esc(settings.sub_conditions || "")}</textarea>
       <div class="rowbtns"><button class="btn" type="submit">Save plan</button></div>
       <p class="sub" style="font-size:14px">New prices apply to new members. People who already joined keep the price they joined at.</p>
@@ -2668,7 +2704,7 @@ async function renderMembers() {
  
   $("planForm").onsubmit = async e => {
     e.preventDefault();
-    const rows = [["sub_enabled", $("spOn").checked], ["sub_name", $("spName").value.trim() || "Membership"], ["sub_price", Math.max(0, Number($("spPrice").value || 0))], ["sub_period", $("spPer").value], ["sub_free_rentals", $("spFree").checked], ["sub_max_books", Math.max(0, Math.floor(Number($("spMax").value || 0)))], ["sub_conditions", $("spCond").value.trim()]].map(([key, value]) => ({ key, value }));
+    const rows = [["sub_enabled", $("spOn").checked], ["sub_name", $("spName").value.trim() || "Membership"], ["sub_price", Math.max(0, Number($("spPrice").value || 0))], ["sub_period", $("spPer").value], ["sub_free_rentals", $("spFree").checked], ["max_books_member", Math.max(0, Math.floor(Number($("spMax").value || 0)))], ["sub_conditions", $("spCond").value.trim()]].map(([key, value]) => ({ key, value }));
     const { error } = await db.from("librow_settings").upsert(rows);
     if (error) return toast(error.message);
     rows.forEach(x => settings[x.key] = x.value); toast("Plan saved"); renderHomeMember(); route();
@@ -2733,7 +2769,7 @@ async function route() {
   if (page !== "home") { $("homeBar").innerHTML = ""; $("homeBar").dataset.on = ""; }
   if (page === "membership") renderMembership();
   abEditing = false;
-  if (page === "cart") renderPay(); else cartNote = "";
+  if (page === "cart") { renderPay(); if (payView !== "join") freshLimit(); } else cartNote = "";
   if (page === "about") renderAbout();
   if (page === "home") fillHome(true);
   renderFoot();
@@ -2751,7 +2787,7 @@ addEventListener("hashchange", route);
 async function checkAdmin() {
   const { data: { session } } = await db.auth.getSession();
   me = session?.user || null;
-  if (!me) { isAdmin = false; retrackOnline(); profile = null; mySub = null; saved = []; myBorrowed = new Set(); myOpen = {}; return; }
+  if (!me) { isAdmin = false; retrackOnline(); profile = null; mySub = null; saved = []; myBorrowed = new Set(); myOpen = {}; myLimit = null; return; }
   const [{ data }] = await Promise.all([db.rpc("librow_is_admin"), loadProfile(), loadMySub(), loadSaved()]);
   isAdmin = !!data; retrackOnline(); if (isAdmin) setTimeout(tidyCovers, 4000);
 }
@@ -5177,7 +5213,11 @@ function renderClosedEditor() {
   $("cAdd").onclick = async () => { const l = cur(); const t = new Date(); t.setDate(t.getDate() + 1); l.push({ from: isoDay(t), to: "", note: "" }); await save("closed_days", l); renderClosedEditor(); const ins = box.querySelectorAll('.crange input[data-f="from"]'); if (ins.length) ins[ins.length - 1].focus(); };
 }
 function renderSettings() {
-  $("tabBody").innerHTML = `<div class="panel" id="alertsOwner" style="max-width:760px"></div><div class="panel" id="closedEd" style="max-width:760px"></div>` + payEditorHTML() + catEditorHTML() + `<div class="panel" style="max-width:640px"><h3 style="font-size:24px;margin:0 0 6px">Shop settings</h3>
+  $("tabBody").innerHTML = `<div class="panel" id="alertsOwner" style="max-width:760px"></div><div class="panel" id="limitEd" style="max-width:760px"><h3 style="font-size:24px;margin:0 0 4px">Books at a time</h3>
+    <p class="sub" style="margin:0 0 10px">The most books one customer can have at the same time. Books they reserved and books they have at home both count. Type 0 for no limit.</p>
+    <div class="row2"><div><label class="f" for="limGuest">Without a membership</label><input class="in" id="limGuest" data-lim="max_books_guest" type="number" inputmode="numeric" min="0" max="20" step="1" value="${maxOf("max_books_guest")}"></div>
+    <div><label class="f" for="limMember">Members</label><input class="in" id="limMember" data-lim="max_books_member" type="number" inputmode="numeric" min="0" max="20" step="1" value="${maxOf("max_books_member")}"></div></div>
+    <p class="sub" style="font-size:13px;margin:10px 0 0">Changes save by themselves. Walk-in rentals you add yourself are never stopped. If your <a href="#membership">membership page</a> mentions a number of books, change it there too.</p></div><div class="panel" id="closedEd" style="max-width:760px"></div>` + payEditorHTML() + catEditorHTML() + `<div class="panel" style="max-width:640px"><h3 style="font-size:24px;margin:0 0 6px">Shop settings</h3>
     <label class="f" for="sCur">Currency symbol</label><input class="in" id="sCur" maxlength="4" value="${esc(settings.currency || "₱")}" style="max-width:120px">
     <label class="f" for="sLate">Late fee per day</label><input class="in" id="sLate" type="number" min="0" step="1" value="${esc(settings.late_fee_per_day ?? 5)}" style="max-width:160px">
     <label class="check"><input type="checkbox" id="sLatePer" ${perBookLate() ? "checked" : ""}> Charge the late fee for each late book (3 late books = 3 times the fee)</label>
@@ -5195,6 +5235,12 @@ function renderSettings() {
     <p class="sub">You can change everything on the About page right on the page itself. <a href="#about">Open the About page</a> and click any text.</p>
     <div class="rowbtns"><button class="btn" id="sSave">Save settings</button></div>
     <p style="color:var(--soft);font-size:14px;margin-top:14px">Signed in as ${esc(me.email)}</p></div>`;
+  $("limitEd").querySelectorAll("[data-lim]").forEach(i => i.onchange = async () => {
+    const key = i.dataset.lim; if (i.value.trim() === "") { i.value = maxOf(key); return; } /* an emptied box is not "no limit" */
+    const value = Math.min(20, Math.max(0, Math.floor(Number(i.value) || 0))); i.value = value;
+    const { error } = await db.from("librow_settings").upsert([{ key, value }]); if (error) { i.value = maxOf(key); return toast(error.message); }
+    settings[key] = value; toast("Saved");
+  });
   wirePayEditor(); wireCatEditor(); renderAlerts("owner"); renderClosedEditor();
   $("sSave").onclick = async () => {
     const rows = [{ key: "default_price", value: Number($("sPrice").value || 0) }, { key: "pickup_info", value: $("sPick").value }, { key: "new_weeks", value: Math.max(1, Number($("sNew").value || 4)) }, { key: "currency", value: $("sCur").value.trim() || "₱" }, { key: "late_fee_per_day", value: Math.max(0, Number($("sLate").value || 0)) }, { key: "late_fee_max", value: Math.max(0, Number($("sLateMax").value || 0)) }, { key: "late_fee_per_book", value: $("sLatePer").checked }, { key: "deposit_amount", value: Math.max(0, Number($("sDep").value || 0)) }, { key: "damage_policy", value: $("sDmg").value.trim() }, { key: "care_note", value: $("sCare").value.trim() }, { key: "allow_extend", value: $("sExt").checked }, { key: "hold_hours", value: Math.max(1, Math.floor(Number($("sHold").value || 48))) }, { key: "unclaimed_days", value: Math.max(1, Math.floor(Number($("sUnc").value || 3))) }];
