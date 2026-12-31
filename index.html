@@ -2824,7 +2824,7 @@ function stopCleaner() { if (cleaner) cleaner.terminate(); cleaner = null; clean
 async function cleanCover(bytes, known) { /* known: { corners, hide } when Claude already found the book in the photo */
   if (cleanBad >= 3 || !window.Worker || !window.OffscreenCanvas) return null;
   clearTimeout(cleanRest); const id = ++cleanNo;
-  if (!cleaner) { cleaner = new Worker("lib/clean-cover.js"); cleaner.onmessage = e => { const f = cleanWait.get(e.data.id); cleanWait.delete(e.data.id); if (f) f(e.data); }; cleaner.onerror = () => { cleanBad++; stopCleaner(); }; }
+  if (!cleaner) { cleaner = new Worker("lib/clean-cover.js?v=2"); cleaner.onmessage = e => { const f = cleanWait.get(e.data.id); cleanWait.delete(e.data.id); if (f) f(e.data); }; cleaner.onerror = () => { cleanBad++; stopCleaner(); }; }
   const out = await new Promise(ok => { const t = setTimeout(() => { cleanBad++; stopCleaner(); }, 60000); cleanWait.set(id, r => { clearTimeout(t); ok(r); }); const copy = bytes.slice(0); cleaner.postMessage({ id, bytes: copy, ...known }, [copy]); });
   if (!cleanWait.size) cleanRest = setTimeout(stopCleaner, 20000); /* gives the phone its memory back */
   if (out && out.bytes) { cleanBad = 0; return out.bytes; }
@@ -4742,6 +4742,22 @@ async function renderSales() {
     </div>`;
   wireCharts($("tabBody"));
 }
+
+/* ====== A tab left open for days would keep running an old copy of the site. Coming back to it loads the newest one, but never while something is typed, open or unsaved ====== */
+let freshAt = Date.now();
+function midTask() {
+  if (drafts.length || sendList.length || boxRun || tidying || abPending.size || $("layer").innerHTML.trim() || /^#(cart|payment)/.test(location.hash)) return true;
+  const a = document.activeElement; if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return true;
+  return [...document.querySelectorAll("input,textarea")].some(i => i.offsetParent && !/^(checkbox|radio|button|submit|file|hidden)$/.test(i.type) && i.value !== i.defaultValue);
+}
+async function stayFresh() {
+  if (document.visibilityState !== "visible" || Date.now() - freshAt < 60000) return; freshAt = Date.now();
+  try {
+    const r = await fetch(location.pathname, { method: "HEAD", cache: "no-store" }), now = r.ok && r.headers.get("last-modified"); if (!now || Date.parse(now) <= Date.parse(document.lastModified) + 1000) return;
+    if (midTask() || sessionStorage.getItem("librow-fresh") === now) return; sessionStorage.setItem("librow-fresh", now); location.reload(); /* once for each new version */
+  } catch (err) { /* offline: try again next time */ }
+}
+document.addEventListener("visibilitychange", stayFresh); addEventListener("focus", stayFresh); addEventListener("pageshow", e => { if (e.persisted) stayFresh(); });
 
 /* ====== Alerts: phone and computer notifications, even when the site is closed ====== */
 const VAPID_PUBLIC = "BAamrpYjAqR_UmEyhFX0-RYKiO-GsRoF4HBRuDW2JI22xLs8SgXxuY6kNx3hyzbWvLhkEfeLUKpTPfZLDAK4wZ4";
