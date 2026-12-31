@@ -3031,7 +3031,7 @@ async function findByCover(lines, ask) {
   const words = [...new Set(cw.map(c => c.w))].filter(w => !who.has(w)), looks = b => { const ws = wordsIn(b.title).filter(w => !SMALL_WORDS.has(w)); return ws.length ? ws.reduce((t, w) => t + Math.max(0, ...words.map(x => { const n = Math.max(w.length, x.length); return 1 - apart(w, x, n) / n; })), 0) / ws.length : 0; };
   const known = r.filter(b => b.m.whole || (b.m.by && b.m.cover > 0)).map(b => [b, looks(b) + (b.m.whole ? .5 : 0) + Math.min(.2, Math.log10(1 + (b.edition_count || 0)) * .1)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
   const list = []; [...near.slice(0, 3), ...known.slice(0, 6), ...near.slice(3)].forEach(b => { if (list.length < 6 && !list.some(x => key(x) === key(b) && (x.author_name || [])[0] === (b.author_name || [])[0])) list.push(b); });
-  return { list, sure: isSure(rank()) };
+  return { list, sure: isSure(rank()), all: rank() };
 }
 /* nothing in the list: the biggest words on the cover are nearly always the title */
 function titleFromCover(lines) {
@@ -3284,46 +3284,143 @@ async function fillFirst(d) {
   startGuess(d);
 }
 
-/* --- deciding by itself, without asking ---
-   Takes the best book from the list. When the cover says more than that book's title ("Whatever After" + "Fairest of All"), it's another book of the series: the words on the cover win then.
-   exact = this very book; otherwise only its author and kind are used. */
-const AD_LINE = /author(s|ed)? of|creator of|autor(a)? de|best ?-?sell|new york times|edition|edici|colecci|anniversary|translat|traduc|edited|read by|published|publish(ing|er)|imprint|\bpress\b|\bbooks?$|\bbook (one|two|three|\d+)|www\.|\.com\b|unabridged|award|winner|recommend|copyright|material|\bseries\b|company|library|\bprice\b|\bnovela?\b|narrativ|illus|lustrat|pictures by|scholastic|puffin|penguin|harper|random house|branches|anagrama|tusquets|salamandra|\bdestino\b|\blumen\b|cegal|years|readers?\b|\bpor el\b|\bdrama\b|now a |^[\"“'‘*-]|[\"”]$|[!.?].*[.!?]$/i;
-const SERIES_ONLY = /^(the )?(goosebumps( horror ?land)?|dork diaries|(lego )?ninjago|lego( star wars| city| friends| ninjago)?|geronimo stilton|thea stilton|diary of a wimpy kid|magic tree house|captain underpants|dog man|pok[eé]mon|minecraft|barbie|peppa pig|paw patrol|hello kitty|disney( princess)?|star wars|thomas (and|&) friends|the baby-?sitters club|nancy drew|the hardy boys|sweet valley( high| twins)?|animorphs|warriors|rainbow magic|beast quest|horrid henry|my weird school|the boxcar children|percy jackson( and the olympians)?|harry potter|the land of stories|wings of fire|the 39 clues|i survived|who was|amelia bedelia|junie b\.? jones|clifford|arthur|berenstain bears|the berenstain bears|dr\.? seuss|winx club|w\.?i\.?t\.?c\.?h\.?|precious hearts romances|tinkle|naruto|one piece)$/i;
-function decideBook(lines, list) {
-  const plain = t => String(t || "").replace(/[®™©]/g, ""); list = (list || []).map(b => ({ ...b, title: plain(b.title), author_name: (b.author_name || []).map(plain) }));
-  const cw = coverWords(lines), top = cw.length ? Math.max(...cw.map(c => c.size)) : 0, useful = w => w.length > 2 && !SMALL_WORDS.has(w) && !COVER_NOISE.test(w), folk = b => (b.author_name || []).flatMap(wordsIn).filter(w => w.length > 2);
-  const inn = (w, ws) => ws.some(x => alike(w, x)) || (w.length > 3 && ws.join("").includes(w));
-  /* readable lines that say something the title and the author don't */
-  const rest = (words, min) => lines.filter(l => l.conf > .8 && l.size >= top * min && !AD_LINE.test(l.text)).map(l => ({ l, ws: wordsIn(l.text).filter(useful) })).filter(({ ws }) => ws.length && ws.join("").length >= 4 && ws.filter(w => !inn(w, words) && !words.some(x => x.length > 3 && w.includes(x))).length > ws.length / 2).map(x => x.l);
-  const can = (list || []).map(b => ({ b, m: b.m && b.m.hit ? b.m : scoreBook(b, cw) })).filter(({ b, m }) => {
-    const t = wordsIn(b.title).filter(useful), who = folk(b); if (!m.hit || !t.length || !m.hit.length) return false;
-    if (!(m.at > 0) || t.every(w => inn(w, who)) || (who.length && who.every(w => wordsIn(b.title).includes(w)))) return false; /* named after its author, or only mentioned in "author of ..." */
-    return m.cover >= .75 && (m.by ? m.score >= .72 && (m.at >= top * .15) : m.cover >= .95 && ((m.score >= .72 && m.strong >= 9 && m.told >= .8 && !who.length) || (t.length > 1 && m.strong >= 11 && m.at >= top * .8))); /* the whole title is there in big letters, only the writer isn't */
-  }).map(x => ({ ...x, more: rest([...wordsIn(x.m.name || x.b.title), ...wordsIn(x.b.title), ...wordsIn(x.b.subtitle), ...folk(x.b)], .3) })).sort((a, z) => (a.more.length > 0) - (z.more.length > 0) || z.m.score - a.m.score);
-  const nice = s => tidyTitle(s.replace(/(\p{Ll}{2})(\p{Lu}\p{Ll})/gu, "$1 $2").replace(/\s*-\s*$/, "").trim()), join = ls => ls.slice(0, 3).map(l => l.text).join(" ");
-  const c = can[0], kin = (x, y) => folk(x).some(w => folk(y).some(z => alike(w, z)));
-  if (c) {
-    /* is it the name of a series? Then other books by this writer have it in their titles too, or it's a brand like LEGO */
-    const own = wordsIn(c.b.title).filter(useful), others = (list || []).filter(b => b !== c.b && kin(b, c.b) && wordsIn(b.title).filter(useful).length > own.length && own.every(w => inn(w, [...wordsIn(b.title), ...wordsIn(b.subtitle), ...(b.alternative_title || []).slice(0, 5).flatMap(wordsIn)]))).length;
-    const big = c.more.filter(l => l.size >= Math.max(top * .3, c.m.at * .28)), tail = big.filter(l => !/\bby\b|photograph|\d{4,}|[|#]/i.test(l.text)), tl = tail.length ? Math.max(...tail.map(l => l.size)) : 0, tt = tail.filter(l => l.size >= tl * .6);
-    if (tt.length && others && own.length <= 6 && join(tt).replace(/[^\p{L}]/gu, "").length >= 6) return { title: `${tidyTitle(c.b.title).split(/\s*[:(]/)[0]}: ${nice(join(tt))}`, book: c.b, author: (c.b.author_name || [])[0] || "", exact: false };
-    /* a famous series name alone is not a title yet: add the words that tell the books apart */
-    if (SERIES_ONLY.test(c.b.title.trim())) { const known = [...wordsIn(c.b.title), ...wordsIn(c.m.name)], m = [...new Set([...rest([...known, ...folk(c.b)], .1), ...rest(folk(c.b), .1).filter(l => { const w = wordsIn(l.text).filter(x => x.length > 2); return w.length > 1 && w.some(x => !known.includes(x)) && !w.every(x => known.includes(x)); })])].filter(l => wordsIn(l.text).length > 1 || l.size > top * .3), z = m.length ? Math.max(...m.map(l => l.size)) : 0, add = nice(join(m.filter(l => l.size >= z * .5))); if (add) return { title: `${tidyTitle(c.b.title)}: ${add}`, book: c.b, author: /^lego/i.test((c.b.author_name || [])[0] || "") ? "" : (c.b.author_name || [])[0] || "", exact: false }; }
-    return { title: tidyTitle(c.b.title), book: c.b, exact: true, vague: big.length > 0 }; /* vague = the cover says more, so two of these can be different books */
-  }
-  /* no book fits: the big words that aren't a name */
-  const clear = lines.filter(l => !AD_LINE.test(l.text) && l.size >= top * .15), said = clear.flatMap(l => wordsIn(l.text)), glued = said.join(""), whole = n => { const ws = wordsIn(n).filter(w => w.length > 1); return ws.length > 1 && ws.every(w => said.includes(w) || (w.length > 4 && glued.includes(w))); };
-  const by = (list || []).flatMap(b => b.author_name || []).find(whole) || "", name = wordsIn(by), mine = lines.filter(l => /^\W*(by|ni|nina)\s*(?=\p{Lu})/iu.test(l.text)).flatMap(l => wordsIn(l.text));
-  const big = ls => { const t = Math.max(0, ...ls.map(l => l.size)); return ls.filter(l => l.size >= t * .45); }, free = rest([...name, ...mine], .15);
-  let t = nice(join(big(free)));
-  if (!t && !by) t = nice(titleFromCover(lines)); /* only the writer's name could be read: no title is better than a wrong one */
-  if (by && wordsIn(t).filter(useful).every(w => inn(w, name))) t = "";
-  /* a misread or half-read title ("The Gruffa", "Ouphoria") is close to a real one */
-  const flat = x => wordsIn(String(x).split(/\s*[:(]/)[0]).filter(w => !/^(the|a|an|ang|mga)$/.test(w)).join(""), t0 = flat(t), slips = (x, y) => { let p = [...Array(y.length + 1).keys()]; for (let n = 1; n <= x.length; n++) { const q = [n]; for (let k = 1; k <= y.length; k++) q[k] = Math.min(p[k] + 1, q[k - 1] + 1, p[k - 1] + (x[n - 1] === y[k - 1] ? 0 : 1)); p = q; } return p[y.length]; };
-  const near = t0.length < 4 ? null : list.find(b => { const z = flat(b.title), who = (b.author_name || []).flatMap(wordsIn); if (z.length < 4 || /^summary of|study guide/i.test(b.title) || (by && who.length && !sameWriter(by, b.author_name[0]))) return false; return (z.startsWith(t0) && t0.length >= Math.max(5, z.length * .7)) || slips(z, t0) <= (by ? Math.floor(z.length / 4) : Math.floor(z.length / 7)); });
-  if (near) return { title: tidyTitle(near.title), book: near, exact: true };
-  return { title: t, author: by, book: null, exact: false, vague: wordsIn(t).filter(useful).length < 2 };
+/* ====== Putting the title together ======
+   The words on the cover are nearly always read well; the hard part is telling the title from the adverts, stickers and names around it.
+   pickBook does that, then checks it against the free book list and the names of series and writers already on her own shelf.
+   Returns { title, author, book, exact }: exact = book is this very book in the list; otherwise the words on the cover are the title. */
+const JUNK_LINE = /best ?-?s[eo]?ll?ing|best ?-?seller|seiling|\bsold\b|million cop|new ?york ?times|usa today|wall street journal|\baward|winner|author(s|ed)? of|creators? of|co-?author|illustrat|lustrat|\bwr?i?t+en by|pictures.?by|art by|colou?rs by|design and|translat|retold|foreword|introduction by|edited by|written|general editor|contributors|big bad wo|bad wolf|\bwho ?h[qo]\b|^official$|^\W*1?p ?-?\d{2,4}(\.\d\d)?$|^free\b|^copy$|auto[gc]?raph|bran ?c?hes$|^\W*style\b|specials$|hin[kh]ler|pocket pal|\$ ?\d+\.\d|\bpages\b|^of colou?r$|^all new|^over [\d,]+|\b(gift|tokens?) inside|life-changing|complete (middle|high) school|^\W*#1\W*$|big text|^book$(?=x)|^\W*price|\bmsrp\b|style #|bonus|sneak peek|inside!|\d+(st|nd|rd|th) (edition|anniv)|(second|third|fourth|fifth|revised|new|special|scented|peach|collector'?s|international) edition|^edition$|\bedition,|anniversary|includes?\b|including|with (a|over) .*(poster|timeline|cd|sticker)|scholasti|scholas|bloomsbury|\bpuffin\b|\bpenguin\b|harper ?collins|random house|usborne|nosy ?crow|\btuttle\b|walker books|simon (&|and) schuster|hachette|macmillan|egmont|\bpress\b|publish|publication|copyright|^\W*book ?(\d+|one|two|three|the \w+)\W*$|^\W*vol(ume)?\.? ?\d+|print run|autographed|now a major|motion picture|young readers?$|graphic nove|^by$|^\W*(and|&) more\b|uncovered by|authorized by|off-the-beaten|insider tips|stepping stone|dream ?works|wal\W?mart|warehouse|\bisbn\b|0-\d{3}-|scholastic|unabridg|^\W*from the\W*$|only\W*[$₱]|^[₱£]|\bcan\b *[$]|www|\.com\b/i;
+const QUOTE = /^["\u201c\u2018'].*["\u201d\u2019'!.]/;
+const SMALL_TALK = /^["\u201c\u2018*]|["\u201d]$|[a-z],$|^(with|including|from) .*\b(author|creator)/;
+/* letters that differ, counted fairly for long glued-together titles too */
+const nearly = (a, b) => { if (a === b) return true; const n = Math.max(a.length, b.length); if (n < 4 || Math.abs(a.length - b.length) > 3) return false; const max = n < 6 ? 1 : n < 9 ? 2 : 3; return apart(a, b, max) <= max && (n > 4 || a[0] === b[0] || a.slice(-3) === b.slice(-3)); };
+const LITTLE = new Set("the a an and of in on to for with by at is it its or from as vs".split(" "));
+const heavy = w => LITTLE.has(w) ? .25 : /^\d+$/.test(w) ? 1 : Math.min(2, .5 + w.length / 6);
+/* names of series on her shelf: "Owl Diaries: ..." twice or more, or "Thea Stilton and the ..." */
+function shelfNames(shelf) {
+  const heads = new Map(), folk = new Map();
+  (shelf || []).forEach(b => { const t = String(b.title || ""), i = t.indexOf(": "), h = i > 0 ? t.slice(0, i) : ""; if (h && h.length < 45) { const o = heads.get(h) || { name: h, n: 0, by: b.author || "" }; o.n++; heads.set(h, o); }
+    String(b.author || "").split(/,|&|\band\b|\bwith\b|;|retold by|\(editor\)/i).map(x => x.replace(/[()]/g, "").trim()).filter(x => wordsIn(x).filter(w => w.length > 1).length > 1 && x.length < 40).forEach(x => folk.set(wordsIn(x).join(" "), x)); });
+  return { heads: [...heads.values()].filter(h => h.n > 1), folk: [...folk.values()] };
 }
+function pickBook(lines, docs, shelf) {
+  const { heads, folk } = shelfNames(shelf);
+  lines = lines.map((l, n) => ({ ...l, n, text: String(l.text).replace(/(\p{Ll}{2})(\p{Lu}\p{Ll})/gu, "$1 $2").replace(/,(?=\p{L})/gu, ", ") })).filter(l => wordsIn(l.text).length && l.conf > .55);
+  if (!lines.length) return { title: "", author: "", book: null, exact: false };
+  /* the same words read twice count once */
+  lines = lines.filter((l, i) => !lines.some((o, j) => j !== i && (o.size > l.size || (o.size === l.size && j < i)) && l.text.length > 3 && wordsIn(o.text).join("").includes(wordsIn(l.text).join("")) && wordsIn(o.text).join("").length < 60 && Math.abs(j - i) < 4));
+  const said = lines.flatMap(l => wordsIn(l.text)), glued = said.join(""), heard = w => said.some(x => x === w || nearly(w, x)) || (w.length > 3 && glued.includes(w)) || (w.length > 6 && said.some(x => x.length > w.length && nearly(w, x.slice(0, w.length)) || nearly(w, x.slice(-w.length))));
+  /* a name has to stand together, on one line or on two in a row */
+  const runs = lines.flatMap((l, i) => [wordsIn(l.text), ...(lines[i + 1] ? [[...wordsIn(l.text), ...wordsIn(lines[i + 1].text)]] : []), ...(lines[i + 2] && wordsIn(l.text).length < 3 ? [[...wordsIn(l.text), ...wordsIn(lines[i + 1].text), ...wordsIn(lines[i + 2].text)]] : [])]).map(ws => ws.filter(w => w.length > 1));
+  const close = (a, b) => a === b || (a.length > 4 && b.length > 4 && a[0] === b[0] && apart(a, b, a.length > 7 ? 2 : 1) <= (a.length > 7 ? 2 : 1));
+  const fullName = n => { const ws = wordsIn(n).filter(w => w.length > 1), g = ws.join(""); return ws.length > 1 && ws.length < 5 && g.length > 6 && new Set(ws).size === ws.length && runs.some(r => { const i = r.findIndex(x => close(x, ws[0])); if (i >= 0 && ws.every((w, k) => r[i + k] && close(r[i + k], w))) return true; return g.length > 8 && r.length < 5 && (r.some(x => x.includes(g) || close(x, g)) || r.join("") === wordsIn(n).join("")); }); };
+  /* a name off the list only counts when a book of theirs fits this cover too: "Muhammad Ali" can be what the book is about */
+  const byLine = lines.filter(l => /^\W*(written |retold |story )?(by|ni|nina)\b/i.test(l.text) && !/illus|art by/i.test(l.text)).map(l => wordsIn(l.text).join(" "));
+  const names = new Map(), mine = b => { const me = (b.author_name || []).flatMap(wordsIn), ws = wordsIn(b.title).filter(w => !LITTLE.has(w) && w.length > 1 && !me.some(x => nearly(x, w))); return ws.length > 0 && ws.join("").length > 2 && ws.filter(heard).length >= ws.length * .6; };
+  folk.forEach(n => { if (fullName(n)) names.set(wordsIn(n).join(" "), { n, c: 9 }); });
+  docs.forEach(b => (b.author_name || []).forEach(n => { const k = wordsIn(n).join(" "), o = names.get(k); if (o) o.c++; else if (fullName(n) && (mine(b) || docs.filter(d => (d.author_name || []).includes(n)).length > 7) && !(byLine.length && !byLine.some(t => wordsIn(n).filter(w => w.length > 2).some(w => t.includes(w))) && docs.filter(d => (d.author_name || []).includes(n)).length < 25)) names.set(k, { n, c: 1 }); }));
+  const nameSet = [...names.values()].map(x => ({ ...x, ws: wordsIn(x.n).filter(w => w.length > 1) }));
+  const inName = (ws, m) => ws.every(w => LITTLE.has(w) || w.length === 1 || m.ws.some(x => nearly(x, w) || (w.length > 6 && w.includes(x))));
+  lines.forEach((l, i) => { const ws = wordsIn(l.text), t = l.text;
+    l.ws = ws; l.junk = JUNK_LINE.test(t) || ws.some(w => w.length > 7 && apart(w.slice(-10), "scholastic", 3) <= 3) || (/^\W*(by|ni)\b/i.test(t) && ws.length < 9) || /^\W*(By ?\p{Lu}\p{Ll}|BY\p{Lu}{6})/u.test(t);
+    const prev = lines[i - 1]; if (!l.junk && prev && ws.length <= 4 && /(illustrat\w*|lustrat\w*|pictures|foreword|written|translat\w*|edited|editor|introduction) ?-?(by)?\W*$/i.test(prev.text)) l.junk = true;
+    if (!l.junk && prev && prev.junk && /\b(of|by|from the)\W*$/i.test(prev.text)) l.junk = true;
+    if (!l.junk && /^book$/i.test(t) && lines.some(o => /who ?h[qo]\b/i.test(o.text))) l.junk = true;
+    l.credit = l.junk && /\b(by|ni)\b/i.test(t);
+    l.who = nameSet.find(m => ws.some(w => w.length > 2 && !LITTLE.has(w)) && inName(ws.filter(w => w.length > 1), m)) || null;
+    /* names nobody knows yet, by their shape: "E. Nesbit", "Chinkee Tan and Kayla Tan" */
+    if (!l.who && !l.junk && (/^\p{Lu}\. ?(\p{Lu}\. ?)*\p{Lu}[\p{L}'-]{2,}$/u.test(t.trim()) || /^\p{Lu}\p{L}+ \p{Lu}\. ?\p{Lu}\p{L}+,?( Jr\.?| PhD)?$/u.test(t.trim()) || (/^(\p{Lu}[\p{L}.'-]+ ){1,2}\p{Lu}[\p{L}'-]+ (and|AND|&) (\p{Lu}[\p{L}.'-]+ ){1,2}\p{Lu}[\p{L}'-]+$/u.test(t.trim()) && l.size < Math.max(...lines.map(o => o.size)) * .85 && !ws.some(w => LITTLE.has(w) && w !== "and")))) l.who = { n: tidyTitle(t.trim().replace(/ (and|&) .*/i, "")), c: 0, ws }; });
+  lines.forEach((l, i) => { const p = lines[i - 1]; if (l.who && p && /^\W*(who|what|where) (was|is|were|are)\W*$/i.test(p.text)) l.who = null; }); /* "Who Was / Roald Dahl?" */
+  const top0 = Math.max(...lines.filter(l => !l.junk && l.conf > .6).map(l => l.size), 0) || Math.max(...lines.map(l => l.size));
+  const chat = l => (l.ws.length > 6 && l.size < top0 * .45) || (SMALL_TALK.test(l.text) && l.size < top0 * .5) || (QUOTE.test(l.text) && l.ws.length > 3);
+  const bare = l => /^[\d\W]+$/.test(l.text);
+
+  /* 1. a book in the list whose title is on this cover, and that leaves nothing big unexplained */
+  const telling = lines.filter(l => !l.junk && !chat(l) && l.conf > .6 && !bare(l) && l.ws.join("").length > 2 && l.size >= top0 * .22);
+  const explained = (l, full, tg) => { const o = l.ws.filter(w => w.length > 1 || /\d/.test(w)); const all = o.reduce((s, w) => s + heavy(w), 0); return all ? o.filter(w => full.some(x => nearly(x, w)) || (w.length > 3 && tg.includes(w)) || (w.length > 6 && full.filter(x => x.length > 2).reduce((s, x) => s.replace(x, ""), w).length < 4)).reduce((s, w) => s + heavy(w), 0) / all : 1; };
+  const fits = m => { const biggest = Math.max(0, ...telling.filter(l => !l.who).map(l => l.size)), loud = m.over.filter(l => l.size >= Math.max(m.big, biggest) * .23 && l.conf > .75); m.loud = loud;
+    if (m.stray || m.big < biggest * .3) return false; if (!m.solid.length || m.onlyName || m.solid.join("").length < 3) return false;
+    return m.by ? m.cov >= .8 && m.told >= .7 && !loud.length : m.cov >= .92 && m.told >= .85 && !loud.length && m.solid.join("").length >= (m.last ? 5 : 8) && (m.last || !(m.b.author_name || []).length || !nameSet.length); };
+  const judge = b => {
+    const by = (b.author_name || []).some(a => fullName(a)), last = !by && (b.author_name || []).some(a => { const w = wordsIn(a).filter(x => x.length > 3).pop(); return w && heard(w); });
+    let best = null;
+    const whole = b.subtitle && !bareTitle(b.title).includes(bareTitle(b.subtitle)) ? `${b.title}: ${b.subtitle}` : b.title;
+    for (const name of new Set([whole, b.title, b.was])) { if (!name) continue;
+      const tw = wordsIn(String(name).replace(/\([^)]*\)|\[[^\]]*\]/g, " ")); if (!tw.length) continue; const all = tw.reduce((s, w) => s + heavy(w), 0), cov = tw.filter(heard).reduce((s, w) => s + heavy(w), 0) / all;
+      const solid = tw.filter(w => !LITTLE.has(w) && heard(w)), full = [...tw, ...wordsIn(whole), ...(b.author_name || []).flatMap(wordsIn), ...nameSet.flatMap(m => m.ws)], tg = [...tw, ...tw].join("") + wordsIn(whole).join("");
+      const slimF = [...tw, ...(b.author_name || []).flatMap(wordsIn)]; const mine = telling.filter(l => !l.who && l.ws.some(w => tw.some(x => nearly(x, w)))), big = Math.max(0, ...mine.map(l => l.size));
+      let tot = 0, ok = 0; const over = []; telling.forEach(l => { const e = explained(l, full, tg), k = l.size ** 1.5 * Math.min(12, l.ws.join("").length); tot += k; ok += k * e; if (!l.who && (e < .5 || (explained(l, slimF, tw.join("")) < .5 && l.size >= top0 * .3))) over.push(l); });
+      const lost = tw.filter(w => !LITTLE.has(w) && w.length > 2 && !heard(w)), stray = lost.length > 0 && telling.concat(lines.filter(l => !l.junk && !l.who && l.size >= top0 * .14 && l.size < top0 * .22 && l.ws.length < 8)).some(l => l.conf > .85 && !l.who && l.ws.some(w => w.length > 3 && !LITTLE.has(w) && !full.some(x => nearly(x, w)) && !tg.includes(w)) && l.ws.some(w => w.length > 2 && tw.includes(w)));
+      const told = tot ? ok / tot : 0, onlyName = solid.length > 0 && solid.every(w => (b.author_name || []).flatMap(wordsIn).some(x => nearly(x, w)));
+      const s = cov * .45 + told * .4 + (by ? .15 : last ? .08 : 0) + Math.min(.03, Math.log10(1 + (b.edition_count || 0)) * .015) + Math.min(.04, solid.join("").length * .002) - (onlyName ? .12 : 0) - (/\(|\[|\d\)|collection|set\b/i.test(b.title) ? .03 : 0);
+      const now = { b, s, cov, told, by, last, solid, over, name, big, onlyName, tw, stray }; if (!best || (fits(now) && (!fits(best) || name.length < best.name.length)) || (!fits(best) && s > best.s)) best = now;
+    }
+    return best;
+  };
+  const ranked = docs.map(judge).filter(Boolean).sort((a, z) => z.s - a.s);
+  const best = ranked.find(fits);
+
+  /* 2. the title in the cover's own words */
+  const words = new Set(); docs.forEach(b => { const near = (b.author_name || []).some(a => names.has(wordsIn(a).join(" "))); [b.title, b.subtitle].forEach(t => wordsIn(t).forEach(w => { if (near || w.length > 3) words.add(w); })); }); (shelf || []).forEach(b => wordsIn(b.title).forEach(w => words.add(w)));
+  /* a series from her shelf, printed on this cover */
+  const shown = lines.filter(l => !l.junk && l.size >= top0 * .15 && l.ws.length < 9).flatMap(l => l.ws), shownAll = shown.join("");
+  const head = heads.filter(h => { const ws = wordsIn(h.name).filter(w => !LITTLE.has(w)); return ws.join("").length > 4 && ws.every(w => shown.some(x => x === w || close(x, w) || (w.length > 4 && x.includes(w)) || (x.length > 4 && w.length > 5 && w.endsWith(x)) || (w.length > 4 && x[0] !== w[0] && x.length === w.length && apart(x, w, 1) <= 1 && ws.length > 1)) || shownAll.includes(ws.join(""))); }).sort((a, z) => z.name.length - a.name.length || z.n - a.n);
+  /* "Thea Stilton AND THE Ice Treasure": a name can be the start of the title */
+  const star = lines.find((l, i) => l.who && !l.junk && lines[i + 1] && /^and( the| a|)$/i.test(lines[i + 1].text.trim()) && lines[i + 1].size < l.size && !lines[i + 1].who); if (star) { star.star = 1; star.who = null; }
+  const series = star && head[0] && nameSet.some(m => m.ws.join(" ") === wordsIn(head[0].name).join(" ")) ? null : head[0] || null, sw = series ? wordsIn(series.name) : [];
+  const own = l => (series && l.ws.every(w => LITTLE.has(w) || sw.some(x => nearly(x, w)))) || /^(branches|disney|pixar|disney ?.?pixar|marvel)$/i.test(l.ws.join(" "));
+  const spare = l => l.who && !series && !telling.some(o => o !== l && !o.who); /* only a name on the cover: "Roald Dahl" */
+  const body = lines.filter(l => !l.junk && !own(l) && (!l.who || spare(l)) && !(chat(l)) && !(l.ws.join("").length < 2 && !/\d/.test(l.text)) && !(l.conf < .7 && l.size < top0 * .6));
+  /* how big is the title? one huge number or letter doesn't set the size by itself */
+  const letters1 = l => l.ws.join("").replace(/\d/g, "").length, order = [...body].sort((a, z) => z.size - a.size); let main = order.length ? order[0].size : 0, sum = 0;
+  for (const l of order) { sum += letters1(l); if (sum >= 4) { main = l.size; break; } }
+  const core = body.filter(l => l.size >= main * .8).flatMap(l => l.ws).filter(w => !LITTLE.has(w)).length;
+  /* "Create the perfect cocktail" is a sentence, "The School for Thieves" is a title */
+  const sentence = l => { const ws = l.text.match(/\p{L}[\p{L}'\u2019]*/gu) || []; return ws.length > 2 && /^\p{Lu}/u.test(ws[0]) && ws.slice(1).some(w => w.length > 3 && /^\p{Ll}/u.test(w)); };
+  const little = l => l.ws.every(w => LITTLE.has(w)), title = new Set(body.filter(l => l.size >= main * (core > 1 ? .57 : .5) && !(sentence(l) && l.size < main * .8) && !(core > 1 && l.size < main * .8 && l.ws.length > 3 && !LITTLE.has(l.ws[l.ws.length - 1]))));
+  /* the smaller lines that sit in between ("AND THE"), or that a sentence starts or goes on with ("How to", "to Blow Your Mind"), belong to it */
+  if (title.size) { const at = [...title].map(l => body.indexOf(l)), a = Math.min(...at), z = Math.max(...at), solidT = [...title].flatMap(l => l.ws).filter(w => !LITTLE.has(w)).length;
+    body.forEach((l, i) => { if (title.has(l) || bare(l) || (sentence(l) && l.size < main * .8)) return; const link = i > z && LITTLE.has(l.ws[0]) && l.ws.length > 1;
+      if (i > a && i < z ? little(l) || (l.ws.length <= 4 && l.size >= main * .3) : i === a - 1 ? (little(l) || LITTLE.has(l.ws[l.ws.length - 1]) || (l.ws.length <= 4 && l.size >= main * .33)) && l.size >= main * .12 : i === z + 1 ? l.ws.length < 8 && ((l.size >= main * .42 && solidT < 3) || (link && l.size >= main * .14 && solidT < 4) || (solidT < 3 && l.ws.length > 1 && l.size >= main * .25)) : false) { title.add(l); if (i === a - 1 && solidT < 3) for (let k = i - 1; k >= 0 && k > i - 3 && body[k].size > l.size * .6 && body[k].ws.length < 5 && !bare(body[k]); k--) title.add(body[k]);
+        if (i === z + 1 && l.size < main * .5) for (let k = i + 1, n = 0; body[k] && n < 3 && body[k].size > l.size * .72 && body[k].size < l.size * 1.35 && body[k].ws.length < 7 && !sentence(body[k]); k++, n++) title.add(body[k]); } }); }
+  /* once the big words make a title, what follows has to be nearly as big */
+  if (core > 1) { const lastBig = Math.max(...[...title].filter(l => l.size >= main * .8).map(l => body.indexOf(l))); let done = 0; body.forEach((l, i) => { if (i > lastBig && title.has(l) && !(LITTLE.has(l.ws[0]) || core < 3) && l.size < main * (l.ws.length > 3 ? .8 : .7)) done = 1; if (done) title.delete(l); }); }
+  let keep = body.filter(l => title.has(l));
+  if (keep.length > 6) keep = keep.filter(l => l.size >= main * .55 || little(l));
+  const mend = w => { /* "MANCY" is "Nancy", "GOWILD" is "go wild" */
+    const k = wordsIn(w)[0]; if (!k || k.length < 4 || words.has(k) || wordsIn(w).length > 1) return w; const tail = w.match(/[^\p{L}\d]*$/u)[0];
+    const cutUp = (x, n) => { if (words.has(x) && (x.length > 2 || LITTLE.has(x))) return [x]; if (n) for (let i = Math.min(x.length - 1, 12); i > 0; i--) { const h = x.slice(0, i); if (LITTLE.has(h) || (i > 2 && words.has(h))) { const r = cutUp(x.slice(i), n - 1); if (r) return [h, ...r]; } } return null; };
+    const cut = k.length > 4 && cutUp(k, 2); if (cut) return cut.join(" ") + tail;
+    if (/^the(?!at|or|ra|rm|ms|re|se|ir|me|ft)\p{L}{5,}$/u.test(k)) return "the " + k.slice(3) + tail;
+    const c = [...words].filter(x => x.length >= 4 && Math.abs(x.length - k.length) < 2 && apart(x, k, 1) <= 1); return c.length === 1 ? c[0] + tail : w; };
+  const nice = s => { s = s.replace(/[*=#_|"\u201c\u201d]+/g, " ").replace(/(\p{L})- +(?=\p{L})/gu, "$1-").trim().split(/\s+/).map(mend).join(" ").replace(/\s+([,.!?:])/g, "$1").replace(/^[^\p{L}\d]+|[\s\-*:,;]+$/gu, ""); return tidyTitle(s.split(" ").map((w, i) => { const k = w.toLowerCase(); return i && LITTLE.has(k) ? k : w.replace(/[\p{L}\d][\p{L}\d'\u2019]*/gu, x => x[0].toUpperCase() + x.slice(1).toLowerCase()); }).join(" ")); };
+  const lead = body.filter(l => title.has(l) && (l.size >= main * .8 || (little(l) && body.indexOf(l) < body.findLastIndex(o => o.size >= main * .8))));
+  let t = nice(keep.map(l => l.text).join(" "));
+  /* does the list know a book by this very name? its spelling wins, and so does its missing word */
+  const flat = x => wordsIn(x).filter(w => !LITTLE.has(w)).join(""), t0 = flat(t), slip = (x, y) => { const m = Math.max(2, Math.floor(Math.max(x.length, y.length) / 5)); return apart(x, y, m) <= m ? apart(x, y, m) : 99; };
+  const who = (() => { const lead = lines.filter(l => l.who && !l.junk).sort((a, z) => z.size - a.size)[0], by = lines.find(l => /^\W*(written |retold )?(by|ni)\b/i.test(l.text) && !/illus/i.test(l.text)); if (lead) return lead.who.n; if (by) { const m = nameSet.find(x => x.ws.every(w => by.ws.some(y => nearly(w, y)))); if (m) return m.n; } const f = nameSet.sort((a, z) => z.c - a.c)[0]; return f ? f.n : ""; })();
+  const out = (title, author, book, exact, vague) => {
+    if (series) { const rest = wordsIn(title), miss = sw.filter(w => !LITTLE.has(w) && !rest.some(x => nearly(x, w))); if (!rest.length) title = series.name; else if (miss.length) title = `${series.name}: ${title}`; }
+    return { title: title.slice(0, 300), author: author || (series && series.by) || "", book: book || null, exact: !!exact, known: (ws => ws.length ? ws.filter(w => words.has(w)).length / ws.length : 0)(wordsIn(title).filter(w => !LITTLE.has(w))), vague: !!vague || (!exact && wordsIn(title).filter(w => !LITTLE.has(w)).length < 2) || heads.some(h => bareTitle(h.name) === bareTitle(title)) /* vague = maybe only the series, so two of these can be different books */ };
+  };
+  const clean = n => tidyTitle(String(n).replace(/[®™©]/g, "").replace(/\s*\((?:[^()]|\([^()]*\))*\)\s*$/g, "").replace(/\s*\[[^\]]*\]\s*$/g, "").replace(/\s+([:,;])/g, "$1").replace(/^the (?=the )/i, "").replace(/[ ,]+(#\d+|\d{4})$/, (m, d) => said.includes(d.replace("#", "")) ? m : ""));
+  const penned = b => (b.author_name || []).filter((n, i, all) => all.findIndex(m => wordsIn(m).join() === wordsIn(n).join()) === i).slice(0, 3).join(", ");
+  /* "Nancy Clancy" with "Secret of the Silver Key" printed under it */
+  if (best && best.b.subtitle && wordsIn(best.b.title).length < 4 && wordsIn(best.b.subtitle).length < 8 && !bareTitle(best.b.title).includes(bareTitle(best.b.subtitle)) && wordsIn(best.b.subtitle).every(w => LITTLE.has(w) || heard(w)) && wordsIn(best.b.subtitle).some(w => !LITTLE.has(w) && telling.some(l => l.size >= top0 * .25 && l.ws.some(x => nearly(x, w))))) return out(clean(`${best.b.title}: ${best.b.subtitle}`), penned(best.b), best.b, true);
+  if (best) return out(clean(best.name !== best.b.title && wordsIn(best.b.subtitle).length > 4 && wordsIn(best.b.title).length > 1 ? best.b.title : best.name), penned(best.b), best.b, true);
+  /* the title alone first, then with the smaller lines */
+  for (const x0 of new Set([flat(nice(lead.map(l => l.text).join(" "))), t0])) { if (x0.length < 4 || (x0 !== t0 && core < 2 && !nameSet.length)) continue;
+    const near = ranked.map(m => { const n = [m.b.title, m.name].map(x => [slip(flat(clean(x)), x0), x]).sort((a, z) => a[0] - z[0])[0]; return { m, d: n[0], name: n[1] }; }).filter(x => x.d < 99 && (x.m.by || x.m.last || (x.d < 2 && x0.length > 7 && !nameSet.length) || (x.d < 3 && !(x.m.b.author_name || []).length))).sort((a, z) => a.d - z.d || z.m.s - a.m.s)[0]; if (!near) continue;
+    const more = (near.m.loud || []).filter(l => !l.who && !sentence(l) && body.includes(l) && l.size >= main * .22), w0 = wordsIn(near.name), short = w0.filter(w => !LITTLE.has(w)).length < 4, add = more.flatMap(l => l.ws).length;
+    const wide = ranked.some(o => o.b !== near.m.b && sameWriter(penned(o.b), penned(near.m.b)) && wordsIn(o.b.title).length > w0.length && w0.every(w => wordsIn(o.b.title).includes(w))) || heads.some(h => w0.every(w => wordsIn(h.name).includes(w)));
+    if (more.length && short && (wide || (w0.filter(w => !LITTLE.has(w)).length < 3 && more.some(l => l.ws.length > 2 && l.ws.filter(w => !LITTLE.has(w)).length > 1))) && more.length < 4 && add < 7) return out(`${clean(near.name)}: ${nice(more.filter(l => !l.ws.every(w => w0.some(x => nearly(x, w)))).map(l => l.text).join(" "))}`.replace(/: $/, ""), penned(near.m.b), near.m.b, false);
+    if (!more.some(l => l.size >= main * (wide ? .3 : .52))) return out(clean(near.name), penned(near.m.b), near.m.b, !more.some(l => l.size >= main * .5), more.length > 0 && w0.filter(w => !LITTLE.has(w)).length < 3); }
+  /* one word of the title couldn't be read ("The 360° Leader") */
+  const tk = wordsIn(t).filter(w => !LITTLE.has(w)); if (tk.length > 1) { const m = ranked.find(m => { const w = wordsIn(clean(m.b.title)).filter(x => !LITTLE.has(x)); return m.by && !(m.loud || []).some(l => l.size >= main * .5) && w.every(x => x.length > 2) && w.length === tk.length + 1 && tk.every(x => w.some(y => nearly(y, x))); }); if (m) return out(clean(m.b.title), penned(m.b), m.b, true); }
+  if (!t && nameSet.length && !series) return { title: "", author: who, book: null, exact: false, vague: true };
+  return out(t, who, null, false);
+}
+/* first look and second look together: the one that finds a real book wins, then the one whose words make more sense */
+const betterPick = (a, b) => a.exact ? a : b.exact ? b : b.title && (!a.title || b.known > a.known + .01) ? b : a;
 
 /* --- photos are kept as plain bytes ---
    An iPhone can lose hold of a picture file after a while or after a refresh: reading and saving it then fails. Bytes always stay ours. */
@@ -3360,16 +3457,16 @@ function overlap(a, b) { const s = coverSet(a), z = coverSet(b); if (!s.size || 
 const coverSet = d => d._set && d._set.n === (d.lines || []).length ? d._set.s : (d._set = { n: (d.lines || []).length, s: new Set((d.lines || []).filter(l => l.conf > .75).flatMap(l => wordsIn(l.text)).filter(w => w.length > 2 && !SMALL_WORDS.has(w))) }).s;
 function findTwins() {
   const out = new Map(), byTitle = new Map(), known = d => !(d.unsure && d.lookup !== "guess") && headTitle(d.data.title), put = (m, k, v) => m.has(k) ? m.get(k).push(v) : m.set(k, [v]);
-  const shelf = new Map(), list = books.concat(typeof adminBooks === "undefined" ? [] : adminBooks.filter(b => !books.some(x => x.id === b.id))).filter(b => !b.deleted_at); list.forEach(b => put(shelf, headTitle(b.title), b));
+  const shelf = new Map(), list = books.concat(typeof adminBooks === "undefined" ? [] : adminBooks.filter(b => !books.some(x => x.id === b.id))).filter(b => !b.deleted_at); list.forEach(b => { const h = headTitle(b.title), all = bareTitle(b.title); put(shelf, h, b); if (all !== h) put(shelf, all, b); });
   const order = drafts.filter(d => !["reading", "looking"].includes(d.state)).sort((a, b) => a.id - b.id), early = [];
   const sameName = (t1, a1, t2, a2) => titleFit(t1, t2) && (!String(a1 || "").trim() || !String(a2 || "").trim() || sameWriter(a1, a2));
   for (const d of order) {
     const t = known(d), x = d.data; let hit = null; if (d.state === "saved") { early.push(d); if (t) put(byTitle, t, d); continue; }
-    if (t) { const b = !d.vague && (shelf.get(t) || []).find(b => sameName(b.title, b.author, x.title, x.author)); if (b) hit = { on: "shelf", title: b.title }; }
+    if (t) { const b = !d.vague && [...(shelf.get(t) || []), ...(shelf.get(bareTitle(x.title)) || [])].find(b => sameName(b.title, b.author, x.title, x.author)); if (b) hit = { on: "shelf", title: b.title }; }
     if (!hit && t) { const o = (byTitle.get(t) || []).find(o => ((d.vague || o.vague) ? overlap(d, o) >= .6 : 1) && ((d.key && o.key === d.key) || sameName(o.data.title, o.data.author, x.title, x.author))); if (o) hit = { on: "pile", title: o.data.title }; }
     const s = coverSet(d);
     if (!hit && s.size >= 3 && (!t || (d.lookup === "guess" && !d.vague))) {
-      const b = list.find(b => { const w = wordsIn(b.title).filter(w => w.length > 2 && !SMALL_WORDS.has(w)), n = wordsIn(b.author).filter(w => w.length > 2).pop(); return w.length && (w.length > 1 || w[0].length > 5) && w.every(y => s.has(y)) && (n ? s.has(n) : w.length > 1); }); if (b) hit = { on: "shelf", title: b.title };
+      const extra = wordsIn(x.title).filter(w => w.length > 2 && !SMALL_WORDS.has(w)).length, b = list.find(b => { const w = wordsIn(b.title).filter(w => w.length > 2 && !SMALL_WORDS.has(w)), n = wordsIn(b.author).filter(w => w.length > 2).pop(); return w.length && !(t && extra > w.length) /* "House of Robots: Robots Go Wild!" is not "House of Robots" */ && (w.length > 1 || w[0].length > 5) && w.every(y => s.has(y)) && (n ? s.has(n) : w.length > 1); }); if (b) hit = { on: "shelf", title: b.title };
     }
     if (!hit && [...s].join("").length >= 6) { const o = early.find(o => !(t && known(o) && o.lookup === "found" && d.lookup === "found") && (o.lookup === "best" && d.lookup === "best" && headTitle(o.data.title) !== t ? overlap(d, o) >= .95 : overlap(d, o) >= .75)); if (o) hit = { on: "pile", title: known(o) ? o.data.title : "" }; }
     if (hit && !d.dupOk) out.set(d.id, hit); early.push(d); if (t) put(byTitle, t, d);
@@ -3552,22 +3649,26 @@ async function runLookups() {
   try {
     while ((d = drafts.find(x => x.state === "looking"))) {
       let got = null; try { got = await findByCover(d.lines || [], askList); } catch (err) { /* offline or busy */ d.asks = (d.asks || 0) + 1; readerNote("look", { error: String(err && err.message || err), try: d.asks }); if (d.asks < 4 && drafts.includes(d)) { await napFor(4000 * d.asks); continue; } }
-      if (got && !got.sure) {
-        const more = await readHarder(d);
-        if (more) { const a = decideBook(d.lines || [], got.list), b = decideBook(more.lines, more.got.list); if (more.got.sure || (b.exact && !a.exact) || (!a.exact && b.title)) { got = more.got; d.lines = more.lines; delete d._set; } }
+      let pick = null;
+      if (got) {
+        const shelf = books.filter(b => !b.deleted_at); pick = pickBook(d.lines || [], got.all, shelf);
+        if (!pick.exact) {
+          const more = await readHarder(d);
+          if (more) { const seen = new Set(more.got.all.map(b => b.key)), all = [...more.got.all, ...got.all.filter(b => !seen.has(b.key))], a = pickBook(d.lines || [], all, shelf), b = pickBook(more.lines, all, shelf); pick = betterPick(a, b); if (pick === b) { got = more.got; d.lines = more.lines; delete d._set; } }
+        }
+        if (pick.book) got.list = [pick.book, ...got.list.filter(b => b !== pick.book && (b.key !== pick.book.key))].slice(0, 6);
       }
-      if (got && !got.sure) { /* a second list, for books the first one doesn't have */
+      if (got && !pick.exact) { /* a second list, for books the first one doesn't have */
         const have = new Set(got.list.map(b => bareTitle(b.title) + wordsIn((b.author_name || [])[0]).pop())), more = (await appleGuess(d.lines || []).catch(() => [])).filter(b => !have.has(bareTitle(b.title) + wordsIn(b.author_name[0]).pop()));
         const best = got.list[0] && got.list[0].m ? got.list[0].m.score : 0; got.list = [...more.filter(b => b.m.score > best), ...got.list.slice(0, more.length ? 4 : 6), ...more.filter(b => b.m.score <= best)];
       }
       if (d.state !== "looking") continue;
       d.state = "ready"; d.asks = 0; delete d.big; d.match = got ? got.list.map(slimBook) : [];
-      readerNote("card", { lines: (d.lines || []).slice(0, 25).map(l => [l.text, Math.round(l.size * 1000), Math.round(l.conf * 100)]), result: !got ? "failed" : got.sure ? "found" : got.list.length ? "choices" : "nothing", books: d.match.slice(0, 3).map(b => b.title), ms: d.ms });
+      readerNote("card", { lines: (d.lines || []).slice(0, 25).map(l => [l.text, Math.round(l.size * 1000), Math.round(l.conf * 100)]), result: !got ? "failed" : pick.exact ? "found" : got.list.length ? "choices" : "nothing", title: pick ? pick.title : "", books: d.match.slice(0, 3).map(b => b.title), ms: d.ms });
       if (!got) { d.lookup = "failed"; d.why = "look"; d.unsure = true; }
-      else if (got.sure) { d.lookup = "found"; d.open = false; d.key = got.list[0].key; d.subjects = d.match[0].subject; d.fill = 1; fillDraft(d, fromList(got.list[0])); }
       else {
-        const c = decideBook(d.lines || [], got.list); d.vague = !!c.vague; d.unsure = false; d.open = !c.title; d.lookup = !c.title ? "none" : c.exact ? "best" : "guess"; d.key = "";
-        if (c.exact) { d.key = c.book.key || ""; d.subjects = slimBook(c.book).subject; fillDraft(d, fromList(c.book)); d.fill = 1; }
+        const c = pick; d.vague = !!c.vague; d.unsure = false; d.open = !c.title; d.lookup = !c.title ? "none" : c.exact ? "best" : "guess"; d.key = "";
+        if (c.exact) { d.key = c.book.key || ""; d.subjects = slimBook(c.book).subject; fillDraft(d, { ...fromList(c.book), title: c.title, author: c.author }); d.fill = 1; }
         else if (c.title || c.author) { if (!d.data.title) d.data.title = c.title; if (!d.data.author) d.data.author = c.author || ""; if (c.book && !(d.data.categories || []).length) d.data.categories = guessCats(c.book.subject || []); d.fill = 1; }
         startGuess(d);
       }
