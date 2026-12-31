@@ -1584,7 +1584,7 @@ function renderBookPage(id) {
   const b = books.find(x => x.id === id);
   if (!b) { $("bookRoot").innerHTML = loaded ? `<div class="empty"><h2>We couldn't find that book</h2><p>It may have left the shelf.</p><a class="btn" href="#books">Browse books</a></div>` : `<p class="sub">Loading...</p>`; return; }
   const inBag = bag.includes(b.id);
-  const rows = [["Author", b.author], ["Illustrator", b.illustrator], ["Ages", b.age_group], ["Cover", b.format_guess ? (isAdmin ? b.format + " (my guess)" : "") : b.format], ["Edition", b.edition]].filter(r => r[1]);
+  const rows = [["Author", b.author], ["Illustrator", b.illustrator], ["Ages", b.age_group], ["Cover", b.format_guess ? (isAdmin ? b.format + " (my guess)" : "") : b.format], ["Edition", b.edition], ["Pages", Number(b.pages) || ""]].filter(r => r[1]);
   const twins = books.filter(x => x.id !== b.id && !offShop(x) && norm(x.title).trim() === norm(b.title).trim() && norm(x.author || "").trim() === norm(b.author || "").trim());
   const cs = catsOf(b);
   const similar = books.filter(x => x.id !== b.id && x.status === "available" && norm(x.title) !== norm(b.title) && (catsOf(x).some(c => cs.includes(c)) || (b.author && x.author === b.author)))
@@ -3881,7 +3881,7 @@ function draftFields(d, i) {
     <div class="cats catpick">${[...new Set([...CATS, ...(d.data.categories || [])])].map(c => `<button type="button" class="chip small" data-pick="${esc(c)}" aria-pressed="${(d.data.categories || []).includes(c)}">${esc(c)}</button>`).join("")}</div>
     <div style="max-width:340px">${inp("price", "price", "Rent per week", 'type="number" min="0" step="1"')}<small class="pnote" data-pnote>${priceNote(d)}</small></div>
     <details data-more ${d.more ? "open" : ""} style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">More details (optional)</summary>${d.from === "Apple Books" ? `<p class="pnote" style="margin:8px 0 0">The summary uses the publisher's words, from Apple Books. Change it any way you like.</p>` : ""}
-      ${(all => { const has = o => String(d.data[o[0]] ?? "").trim() || !d.filled, a = all.filter(has), z = all.filter(o => !has(o)), row = l => l.length ? `<div class="row2">${l.map(o => inp(...o)).join("")}</div>` : ""; return row(a) + (z.length ? `<details style="margin-top:12px"><summary class="pnote" style="cursor:pointer">Not in the free lists, and fine to leave out: ${z.map(o => o[2].toLowerCase()).join(", ")}</summary>${row(z)}</details>` : ""); })([["illustrator", "ill", "Illustrator"], ["age_group", "age", "Ages"], ["edition", "ed", "Edition note", 'maxlength="80" placeholder="Like: bigger, color pages"'], ...(d === window.__editDraft || showBox(d, "store_price") ? [["store_price", "store", "Exact price in a store", 'type="number" min="0" step="1"']] : [])])}
+      ${(all => { const has = o => String(d.data[o[0]] ?? "").trim() || !d.filled, a = all.filter(has), z = all.filter(o => !has(o)), row = l => l.length ? `<div class="row2">${l.map(o => inp(...o)).join("")}</div>` : ""; return row(a) + (z.length ? `<details style="margin-top:12px"><summary class="pnote" style="cursor:pointer">Not in the free lists, and fine to leave out: ${z.map(o => o[2].toLowerCase()).join(", ")}</summary>${row(z)}</details>` : ""); })([["illustrator", "ill", "Illustrator"], ["age_group", "age", "Ages"], ["pages", "pages", "Pages", 'type="number" min="0" step="1" inputmode="numeric"'], ["edition", "ed", "Edition note", 'maxlength="80" placeholder="Like: bigger, color pages"'], ...(d === window.__editDraft || showBox(d, "store_price") ? [["store_price", "store", "Exact price in a store", 'type="number" min="0" step="1"']] : [])])}
       <label class="f" for="d${i}sum">Summary</label><textarea class="in" id="d${i}sum" data-k="summary" placeholder="A few words about the story, or copy the back cover">${v("summary")}</textarea></details>`;
 }
 /* one tap picks it, a second tap clears it */
@@ -4129,7 +4129,7 @@ function editBook(b) {
     $("edSave").disabled = true;
     try {
       const row = { title: x.title.trim(), author: x.author || null, illustrator: x.illustrator || null, categories: x.categories || [], age_group: x.age_group || null, format: x.format || null, format_guess: !!(x.format && x.format_guess), thickness: x.thickness || null, condition: x.condition || null, store_price: x.store_price === "" || x.store_price == null ? null : Math.max(0, Number(x.store_price) || 0), edition: String(x.edition || "").trim() || null, summary: x.summary || null, price: Number(x.price || 0), status: $("edStatus").value, updated_at: new Date().toISOString() };
-      if (Number(d.data.pages)) row.pages = Number(d.data.pages);
+      row.pages = Math.max(0, Math.round(Number(d.data.pages) || 0)) || null;
       const rel = $("edNoDay").checked ? NODAY : $("edRel").value; if (rel) row.release_at = new Date(rel + "T00:00").toISOString(); else if (b.release_at && upcoming(b)) row.release_at = null; /* a past release day stays, so New arrivals keeps counting from it */
       if (rel || b.release_tease === false) row.release_tease = $("edTease").checked;
       if (b.id && row.status !== b.status) { await fetchRentals().catch(() => {}); const o = inOpenOrder(b.id); if (o) throw new Error(`This book is in order ${o.code} (${o.customer_name}), so its status changes through On loan or Rentals. Everything else can be saved: set Status back to what it was.`); }
@@ -4157,7 +4157,7 @@ function editBook(b) {
 
 /* --- Spreadsheet tab (live, saves as you type) --- */
 let sheetKind = "books", sheetSort = { k: "created_at", dir: -1 }, sheetRows = [], liveCh = null;
-const BOOK_COLS = [["title","Title"],["author","Author"],["illustrator","Illustrator"],["categories","Categories"],["age_group","Ages"],["format","Cover"],["edition","Edition"],["thickness","Thickness"],["condition","Condition"],["store_price","Store price"],["price","Price/week"],["status","Status"],["pages","Pages",1],["created_at","Added",1],["times","Times rented",1],["earned","Earned",1]];
+const BOOK_COLS = [["title","Title"],["author","Author"],["illustrator","Illustrator"],["categories","Categories"],["age_group","Ages"],["format","Cover"],["edition","Edition"],["thickness","Thickness"],["condition","Condition"],["store_price","Store price"],["price","Price/week"],["status","Status"],["pages","Pages"],["created_at","Added",1],["times","Times rented",1],["earned","Earned",1]];
 const RENT_COLS = [["code","Code",1],["created_at","Ordered",1],["customer_name","Customer"],["customer_contact","Contact"],["payment_method","Payment",1],["books","Books",1],["total","Total"],["fees","Fees",1],["owed","Still owes",1],["status","Status",1],["pickup_date","Pickup day"],["due_at","Due",1],["returned_at","Returned",1],["notes","Notes"]];
 function stopLive() { if (liveCh) { db.removeChannel(liveCh); liveCh = null; } }
 async function loadSheet() {
@@ -4237,7 +4237,7 @@ function drawSheet(flashId) {
   $("sheetBody").innerHTML = rows.map(r => `<tr data-id="${r.id}" class="${r.id === flashId ? "flash" : ""}">${cols.map(([k, , ro]) => {
     if (ro || r.deleted_at) return `<td class="ro">${esc(cellText(k, r[k]))}</td>`;
     if (opts[k]) return `<td><select data-k="${k}" aria-label="${k}">${opts[k].map(o => `<option ${String(r[k] ?? "") === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></td>`;
-    const type = ["price", "total", "store_price"].includes(k) ? `type="number" step="0.25" min="0"` : k === "pickup_date" ? `type="date"` : "";
+    const type = ["price", "total", "store_price"].includes(k) ? `type="number" step="0.25" min="0"` : k === "pages" ? `type="number" step="1" min="0"` : k === "pickup_date" ? `type="date"` : "";
     if (k === "notes") return `<td><textarea data-k="notes" rows="1" aria-label="notes">${esc(r[k] ?? "")}</textarea></td>`;
     const chars = type ? 0 : Math.min(60, String(Array.isArray(r[k]) ? r[k].join(", ") : r[k] ?? "").length);
     return `<td${k === "categories" ? ' style="min-width:240px"' : ""}><input data-k="${k}" ${type} value="${esc(Array.isArray(r[k]) ? r[k].join(", ") : r[k] ?? "")}" aria-label="${k}"${chars > 8 ? ` style="min-width:calc(${chars}ch + 24px)"` : ""}></td>`;
@@ -4249,6 +4249,7 @@ async function saveCell(e) {
   const el = e.target, tr = el.closest("tr"), k = el.dataset.k; if (!k) return;
   let v = el.value;
   if (["price", "total"].includes(k)) v = Number(v || 0);
+  if (k === "pages") v = Math.max(0, Math.round(Number(v) || 0)) || "";
   if (k === "store_price" && v !== "") v = Math.max(0, Number(v) || 0);
   if (k === "title" && !String(v).trim()) { toast("A title can't be empty"); return refreshSheet(); }
   if (k === "categories") v = String(v).split(",").map(c => c.trim()).filter(Boolean).map(c => CATS.find(x => norm(x) === norm(c)) || c);
